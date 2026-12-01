@@ -1,13 +1,16 @@
-# Build APK for testing
+# Deploy APK
 #
 # Builds the Juice debug APK so it can be installed on a Pixel without a local
-# Android toolchain. Runs on every push to main and can be started by hand.
+# Android toolchain. It only runs when you start it by hand, and it runs no
+# tests: the "Unit tests" workflow already tests every push to main and every
+# pull request on its own, so check that run is green, then deploy.
 #
 # HOW TO GET THE APK (on GitHub, in a browser):
 #   1. Open the repository's "Actions" tab.
-#   2. Click "Build APK for testing" in the left-hand list, then click the
-#      newest run (green tick). To build the current code on demand, click
-#      "Run workflow" (top right of the run list) first and wait ~5 minutes.
+#   2. Click "Deploy APK" in the left-hand list, click "Run workflow" (top
+#      right of the run list), pick the branch to build (main by default)
+#      and click the green "Run workflow" button. Wait ~5 minutes, then open
+#      that run (green tick).
 #   3. Scroll to the bottom of the run page to the "Artifacts" section and
 #      click "juice-alpha". That downloads juice-alpha.zip.
 #   4. Unzip it. Inside is juice-alpha.apk.
@@ -19,18 +22,16 @@
 #      "Install unknown apps", then tap Install.
 #   (Or, with USB debugging on:  adb install -r juice-alpha.apk)
 #   Testing is scoped to Pixel devices only.
-name: Build APK for testing
+name: Deploy APK
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
-  build-apk:
+  deploy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
