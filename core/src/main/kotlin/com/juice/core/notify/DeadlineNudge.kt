@@ -14,17 +14,18 @@ const val MAX_NUDGE_SPIN_DEG_PER_SEC = 120f
 /**
  * What the slice handle shows at one instant.
  *
- * [incomingCount] is how many items are past their reminder and before their deadline;
+ * [incomingCount] is how many items are past their reminder and not yet ticked or dismissed (overdue ones included);
  * [spinDegPerSec] is the speed for the most urgent of them (0 when none);
  * [nextChange] is the next instant the set of incoming items changes, or null when it never will.
  */
 data class DeadlineNudge(val incomingCount: Int, val spinDegPerSec: Float, val nextChange: Instant?)
 
-/** Incoming means Active with a reminder and deadline set, reminder reached and deadline not yet. */
+/** Incoming means Active with a reminder and deadline set and the reminder reached: past its reminder and not yet
+ * ticked or dismissed, so it keeps counting after the deadline. */
 private fun Item.isIncoming(now: Instant): Boolean {
     val reminder = notifyAt ?: return false
-    val due = deadline ?: return false
-    return status == ItemStatus.Active && !reminder.isAfter(now) && now.isBefore(due)
+    if (deadline == null) return false
+    return status == ItemStatus.Active && !reminder.isAfter(now)
 }
 
 /** How far [now] is through the reminder-to-deadline window, 0 at the reminder and 1 at the deadline. */

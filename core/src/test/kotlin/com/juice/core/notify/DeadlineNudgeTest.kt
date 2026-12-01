@@ -41,12 +41,12 @@ class DeadlineNudgeTest {
     }
 
     @Test
-    fun `passed ticked or unset items are not incoming`() {
-        val now = Instant.parse("2026-12-03T16:00:00Z")
+    fun `ticked or unset items are not incoming`() {
+        val now = Instant.parse("2026-12-03T10:00:00Z")
         val ticked = item("t", "2026-12-03T09:00:00Z", "2026-12-04T09:00:00Z", ItemStatus.Completed)
         val noReminder = item("n", null, "2026-12-04T09:00:00Z")
         val noDeadline = item("d", "2026-12-03T09:00:00Z", null)
-        val nudge = deadlineNudge(listOf(trash, ticked, noReminder, noDeadline), now)
+        val nudge = deadlineNudge(listOf(ticked, noReminder, noDeadline), now)
         assertEquals(DeadlineNudge(0, 0f, null), nudge)
     }
 
@@ -59,10 +59,34 @@ class DeadlineNudgeTest {
     }
 
     @Test
-    fun `next change is the earliest deadline once reminders have passed and none at the deadline itself`() {
+    fun `next change is the earliest deadline once reminders have passed `() {
         val nudge = deadlineNudge(listOf(trash, essay), Instant.parse("2026-12-03T10:00:00Z"))
         assertEquals(Instant.parse("2026-12-03T15:00:00Z"), nudge.nextChange)
-        assertEquals(0, deadlineNudge(listOf(trash), Instant.parse("2026-12-03T15:00:00Z")).incomingCount)
         assertNull(deadlineNudge(emptyList(), Instant.EPOCH).nextChange)
+    }
+
+    @Test
+    fun `at and after the deadline an active item is still incoming at max speed`() {
+        for (at in listOf("2026-12-03T15:00:00Z", "2026-12-03T16:00:00Z", "2026-12-04T15:00:00Z")) {
+            val nudge = deadlineNudge(listOf(trash), Instant.parse(at))
+            assertEquals(1, nudge.incomingCount)
+            assertEquals(MAX_NUDGE_SPIN_DEG_PER_SEC, nudge.spinDegPerSec, 0.001f)
+            assertNull(nudge.nextChange)
+        }
+    }
+
+    @Test
+    fun `a completed or archived overdue item is not incoming`() {
+        val now = Instant.parse("2026-12-03T16:00:00Z")
+        for (status in listOf(ItemStatus.Completed, ItemStatus.Archived)) {
+            assertEquals(DeadlineNudge(0, 0f, null), deadlineNudge(listOf(trash.copy(status = status)), now))
+        }
+    }
+
+    @Test
+    fun `an overdue item beside a future reminder counts 1 and the next change is that reminder`() {
+        val nudge = deadlineNudge(listOf(trash, essay), Instant.parse("2026-12-03T16:00:00Z"))
+        assertEquals(1, nudge.incomingCount)
+        assertEquals(Instant.parse("2026-12-05T09:00:00Z"), nudge.nextChange)
     }
 }

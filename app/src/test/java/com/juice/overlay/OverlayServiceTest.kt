@@ -1,5 +1,6 @@
 package com.juice.overlay
 
+import kotlinx.coroutines.flow.first
 import com.juice.RegisterComposeActivity
 import android.view.View
 import android.view.WindowManager
@@ -214,7 +215,7 @@ class OverlayServiceTest {
     )
 
     @Test
-    fun nudgeStartsAtTheReminderSpeedsUpAndStopsAtTheDeadline() = kotlinx.coroutines.test.runTest {
+    fun nudgeStartsAtTheReminderSpeedsUpAndKeepsSpinningPastTheDeadline() = kotlinx.coroutines.test.runTest {
         val seen = mutableListOf<Pair<Long, com.juice.core.notify.DeadlineNudge>>()
         val job = launch(kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)) {
             nudgeTicker(listOf(incoming("a", 10, 130)), virtualClock()).collect { seen += testScheduler.currentTime to it }
@@ -226,10 +227,23 @@ class OverlayServiceTest {
         assertEquals(com.juice.core.notify.MIN_NUDGE_SPIN_DEG_PER_SEC, first.spinDegPerSec, 0.01f)
         val speeds = seen.filter { it.second.incomingCount == 1 }.map { it.second.spinDegPerSec }
         assertTrue(speeds.zipWithNext().all { (a, b) -> b >= a } && speeds.last() > speeds.first())
-        val (stopAt, stop) = seen.last()
-        assertEquals(130 * 60_000L, stopAt)
-        assertEquals(0, stop.incomingCount)
-        assertEquals(0f, stop.spinDegPerSec)
+        val (lastAt, last) = seen.last()
+        assertTrue(lastAt >= 130 * 60_000L)
+        assertEquals(1, last.incomingCount)
+        assertEquals(com.juice.core.notify.MAX_NUDGE_SPIN_DEG_PER_SEC, last.spinDegPerSec, 0.01f)
+    }
+
+    @Test
+    fun nudgeStopsOnceTheOverdueItemIsCompleted() = kotlinx.coroutines.test.runTest {
+        val overdue = incoming("a", 10, 130)
+        val done = overdue.copy(status = com.juice.core.model.ItemStatus.Completed)
+        val clock = virtualClock()
+        testScheduler.advanceTimeBy(200 * 60_000L)
+        val before = nudgeTicker(listOf(overdue), clock).first()
+        val after = nudgeTicker(listOf(done), clock).first()
+        assertEquals(1, before.incomingCount)
+        assertEquals(0, after.incomingCount)
+        assertEquals(0f, after.spinDegPerSec)
     }
 
     @Test
