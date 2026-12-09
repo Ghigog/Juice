@@ -531,7 +531,10 @@ internal fun CentreCard(
                             fontSize = JuiceType.Body,
                             lineHeight = JuiceType.BodyLine,
                             color = JuiceColors.white(0.82f),
-                            modifier = Modifier.testTag(TAG_REMINDER_LINE),
+                            // A Routine's reminder follows its time, so tapping the line picks that time.
+                            modifier = Modifier.testTag(TAG_REMINDER_LINE).then(
+                                if (item.type == ItemType.Routine && item.cadence != null) Modifier.clickable { state.openTimePicker(item) } else Modifier,
+                            ),
                         )
                     }
                     item.createdAt?.let { created ->
