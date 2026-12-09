@@ -23,6 +23,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -808,6 +809,13 @@ class OverlayShellTest {
     fun inTheRoutinesViewTappingTheTitleEditsAndSavesIt() {
         showBinsInTheRoutinesView()
         tapChip("trash")
+        assertEquals(
+            "bins", state.routines.titleEdit?.itemId,
+        )
+        assertEquals(
+            compose.onRoot(useUnmergedTree = true).printToString(), 1,
+            compose.onAllNodesWithTag(TAG_TITLE_FIELD).fetchSemanticsNodes().size,
+        )
         compose.onNodeWithTag(TAG_TITLE_FIELD).performTextClearance()
         compose.onNodeWithTag(TAG_TITLE_FIELD).performTextInput("Take out the trash every Tuesday, Thursday and Sunday at 7pm")
         compose.onNodeWithTag(TAG_TITLE_FIELD).performImeAction()
