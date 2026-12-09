@@ -47,6 +47,10 @@ interface ItemDao {
     @Query("SELECT * FROM items WHERE status = 'Active' AND categoryId = :categoryId AND (nextDueOn IS NULL OR nextDueOn <= :todayEpochDay) ORDER BY starredAtMillis IS NULL, starredAtMillis, position, rowid")
     fun observeActive(todayEpochDay: Long, categoryId: String): Flow<List<ItemEntity>>
 
+    /** Main's cards: its own Active items, and every Routine due by [todayEpochDay] whatever its category. */
+    @Query("SELECT * FROM items WHERE status = 'Active' AND (categoryId = :mainId OR cadence IS NOT NULL) AND (nextDueOn IS NULL OR nextDueOn <= :todayEpochDay) ORDER BY starredAtMillis IS NULL, starredAtMillis, position, rowid")
+    fun observeMain(todayEpochDay: Long, mainId: String): Flow<List<ItemEntity>>
+
     @Query("SELECT * FROM items WHERE status = 'Active'")
     suspend fun allActive(): List<ItemEntity>
 

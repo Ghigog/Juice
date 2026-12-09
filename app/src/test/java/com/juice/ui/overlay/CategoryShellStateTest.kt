@@ -16,6 +16,8 @@ import com.juice.data.ConversationStore
 import com.juice.data.MemoryStore
 import java.io.File
 import com.juice.core.model.Item
+import com.juice.core.routine.Cadence
+import java.time.DayOfWeek
 import com.juice.data.CategoryEntity
 import com.juice.data.CategoryRepository
 import com.juice.data.ItemRepository
@@ -85,6 +87,24 @@ class CategoryShellStateTest {
         assertEquals(note.id, state.items.first().id)
         assertEquals(work.id, runBlocking { items.get(note.id) }!!.categoryId)
         assertEquals(work.id, note.categoryId)
+    }
+
+    @Test
+    fun aRoutineDueTodayInAnyCategoryShowsFirstOnMain() {
+        val work = withWork()
+        val daily = Cadence(DayOfWeek.values().toSet())
+        runBlocking {
+            items.save(Item("note", ItemType.Note, "Buy milk", categoryId = main.id))
+            items.save(Item("gym", ItemType.Routine, "Gym", cadence = daily, nextDueOn = today, categoryId = work.id))
+            items.save(Item("later", ItemType.Routine, "Later", cadence = daily, nextDueOn = today.plusDays(1), categoryId = work.id))
+            items.save(Item("task", ItemType.Note, "Work task", categoryId = work.id))
+        }
+        val state = open()
+        assertEquals(listOf("gym", "note"), state.items.map { it.id })
+        state.capture("Call Sam")
+        assertEquals("gym", state.items.first().id)
+        state.nextCategory()
+        assertEquals(setOf("gym", "task"), state.items.map { it.id }.toSet())
     }
 
     @Test

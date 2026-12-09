@@ -7,6 +7,7 @@ import com.juice.core.card.CardFilter
 import com.juice.core.card.CardOrder
 import com.juice.core.card.filteredBy
 import com.juice.core.card.sortedFor
+import com.juice.core.card.withRoutinesFirst
 import com.juice.core.category.Categories
 import com.juice.core.category.Category
 import com.juice.core.category.PaletteColour
@@ -210,8 +211,15 @@ class OverlayShellState(
 
     private var currentOrder by mutableStateOf(cardOrder)
     val cardOrder: CardOrder get() = currentOrder
-    var items by mutableStateOf(initial.sortedFor(cardOrder))
+    var items by mutableStateOf(initial.arranged())
         private set
+
+    /** [sortedFor] the order; on Main, due Routines from every category are then put first so they are seen at once. */
+    private fun List<Item>.arranged(): List<Item> =
+        sortedFor(currentOrder).routinesFirstOnMain()
+
+    private fun List<Item>.routinesFirstOnMain(): List<Item> =
+        if (!listsRoutines && category.id == Category.MAIN_ID) withRoutinesFirst() else this
 
     /** The narrowing in force; only the types the person floated, and never saved between overlay sessions. */
     var filter by mutableStateOf(CardFilter())
@@ -250,7 +258,7 @@ class OverlayShellState(
     fun setCardOrder(order: CardOrder) {
         if (order == cardOrder) return
         currentOrder = order
-        items = items.sortedFor(order)
+        items = items.arranged()
         if (routinesState.isInitialized()) routines.setCardOrder(order)
     }
     var undo by mutableStateOf<Undo?>(null)
@@ -359,11 +367,8 @@ class OverlayShellState(
         draining = null
     }
 
-    /** [items] with a new [card] at its sorted place in Newest and Oldest, and at the top in Custom. */
-    private fun placed(card: Item): List<Item> = when (cardOrder) {
-        CardOrder.Custom -> listOf(card) + items
-        else -> (listOf(card) + items).sortedFor(cardOrder)
-    }
+    /** [items] with a new [card] at its sorted place in Newest and Oldest, and at the top in Custom (below Main's due Routines). */
+    private fun placed(card: Item): List<Item> = (listOf(card) + items).arranged()
 
     /** Shows a new Note card at once (first in the carousel) and saves it in the background. */
     fun capture(text: String): Item? {
@@ -410,7 +415,7 @@ class OverlayShellState(
             }
         }
         scope.launch {
-            (if (listsRoutines) repository.observeRoutines() else categoryId.flatMapLatest { repository.observeActive(today, it) }).collect { saved ->
+            (if (listsRoutines) repository.observeRoutines() else categoryId.flatMapLatest { if (it == Category.MAIN_ID) repository.observeMain(today) else repository.observeActive(today, it) }).collect { saved ->
                 val flowOpen = creator != null
                 val byId = saved.filterNot { flowOpen && it.id == CREATOR_CARD_ID }.associateBy { it.id }
                 val landed = parsing.filter { id ->
@@ -426,7 +431,7 @@ class OverlayShellState(
                 }
                 val known = items.mapNotNull { byId[it.id] }
                 val added = byId.values.filter { s -> items.none { it.id == s.id } }
-                items = (known + added).sortedFor(cardOrder)
+                items = (known + added).arranged()
             }
         }
     }
@@ -553,7 +558,7 @@ class OverlayShellState(
                 else -> changed
             }
         } ?: return
-        items = items.map { if (it.id == id) edited else it }.sortedFor(cardOrder)
+        items = items.map { if (it.id == id) edited else it }.arranged()
         scope.launch { repository.save(edited) }
     }
 
@@ -576,7 +581,7 @@ class OverlayShellState(
             else -> built
         }
         val placed = landed.copy(createdAt = landed.createdAt ?: old.createdAt, starredAt = landed.starredAt ?: old.starredAt)
-        items = (items.take(at) + placed + items.drop(at + 1)).sortedFor(cardOrder)
+        items = (items.take(at) + placed + items.drop(at + 1)).arranged()
         scope.launch { repository.save(placed) }
     }
 
@@ -586,7 +591,7 @@ class OverlayShellState(
         if (current.starredAt != null) return
         val starred = current.copy(starredAt = clock.instant())
         items = (items.map { if (it.id == item.id) starred else it })
-            .sortedWith(compareBy({ it.starredAt == null }, { it.starredAt }))
+            .sortedWith(compareBy({ it.starredAt == null }, { it.starredAt })).routinesFirstOnMain()
         scope.launch { repository.star(item.id) }
     }
 

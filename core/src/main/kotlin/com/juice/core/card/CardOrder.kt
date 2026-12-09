@@ -20,3 +20,13 @@ fun List<Item>.sortedFor(order: CardOrder): List<Item> {
     val byDeadline = compareBy<Item> { it.deadline == null }.thenBy { it.deadline ?: Instant.MAX }
     return starred + rest.sortedWith(byDeadline.then(byCreated))
 }
+
+/**
+ * Routines (cards with a cadence) come first, soonest due time first and those with no time after them; the other
+ * cards keep their order after. Main uses this so a Routine due today, from any category, is the first thing seen.
+ * The sort is stable, so Routines due at the same time keep their incoming order.
+ */
+fun List<Item>.withRoutinesFirst(): List<Item> {
+    val (routines, rest) = partition { it.cadence != null }
+    return routines.sortedWith(compareBy<Item> { it.deadline == null }.thenBy { it.deadline ?: Instant.MAX }) + rest
+}
