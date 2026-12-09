@@ -178,6 +178,8 @@ class OverlayService : Service() {
                 val active = todayChanges(this@OverlayService, clock).flatMapLatest { day ->
                     repository.repairCadences(day)
                     repository.repairClockTimeLists(day)
+                    // Yesterday's missed Routines give way to their next occurrence.
+                    repository.skipMissedRoutines(day, clock.zone)
                     // A Routine's alarm is set again for its next due day, including one not due today.
                     repository.resyncReminders()
                     repository.observeActive(day)

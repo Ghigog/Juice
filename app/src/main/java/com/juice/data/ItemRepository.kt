@@ -181,6 +181,20 @@ class ItemRepository(
     }
 
     /**
+     * A Routine whose due day passed without a tick or a dismiss is let go for that day: it moves to its first due day on
+     * or after [today], earning and costing nothing, so the next occurrence comes in instead of the missed one staying.
+     */
+    suspend fun skipMissedRoutines(today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()) {
+        dao.routines().map { it.toItem() }.forEach { item ->
+            val cadence = item.cadence ?: return@forEach
+            val due = item.nextDueOn ?: return@forEach
+            if (!due.isBefore(today)) return@forEach
+            val next = cadence.catchUp(due, today)
+            save(item.copy(nextDueOn = next, deadline = cadence.deadlineOn(next, zone)))
+        }
+    }
+
+    /**
      * Routines saved before the title parser understood their cadence (e.g. "every two weeks on Friday" stored as daily) take the
      * cadence their title states now, first due on or after [today]. One whose cadence the user picked keeps it.
      */

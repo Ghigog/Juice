@@ -93,4 +93,20 @@ class CadenceTest {
     fun dayIntervalBelowOneIsInvalid() {
         Cadence(setOf(DayOfWeek.FRIDAY), intervalDays = 0)
     }
+
+    @Test fun catchUpMovesAMissedDayToTheFirstDueDayFromToday() {
+        // 3 Dec 2026 is a Thursday; the bins go out Tuesday, Thursday and Sunday.
+        val bins = Cadence(setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SUNDAY))
+        val tuesday = LocalDate.of(2026, 12, 1)
+        assertEquals(LocalDate.of(2026, 12, 3), bins.catchUp(tuesday, LocalDate.of(2026, 12, 3)))
+        assertEquals(LocalDate.of(2026, 12, 6), bins.catchUp(tuesday, LocalDate.of(2026, 12, 4)))
+        assertEquals(LocalDate.of(2026, 12, 8), bins.catchUp(tuesday.minusWeeks(3), LocalDate.of(2026, 12, 7)))
+        assertEquals(tuesday, bins.catchUp(tuesday, tuesday.minusDays(1)))
+    }
+
+    @Test fun catchUpKeepsADayIntervalsRhythm() {
+        val everyThree = Cadence(DayOfWeek.entries.toSet(), intervalDays = 3)
+        val due = LocalDate.of(2026, 12, 1)
+        assertEquals(LocalDate.of(2026, 12, 7), everyThree.catchUp(due, LocalDate.of(2026, 12, 6)))
+    }
 }

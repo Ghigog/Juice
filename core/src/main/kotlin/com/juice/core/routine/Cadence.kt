@@ -32,6 +32,13 @@ data class Cadence(val days: Set<DayOfWeek>, val time: LocalTime? = null, val in
             ?: firstDueFrom(date.with(DayOfWeek.MONDAY).plusWeeks(intervalWeeks.toLong()))
     }
 
+    /**
+     * The first due day on or after [today], counting on from [dueOn] so a day or week interval keeps its rhythm;
+     * [dueOn] itself when it is not before [today].
+     */
+    fun catchUp(dueOn: LocalDate, today: LocalDate): LocalDate =
+        generateSequence(dueOn) { nextDueAfter(it) }.first { !it.isBefore(today) }
+
     /** The first due day on or after [date]. */
     fun firstDueFrom(date: LocalDate): LocalDate = generateSequence(date) { it.plusDays(1) }.first { isDue(it) }
 

@@ -540,6 +540,22 @@ class ItemRepositoryTest {
     }
 
     @Test
+    fun aMissedRoutineMovesToItsNextDueDayAndOneDueTodayOrLaterStays() = runBlocking {
+        val zone = ZoneOffset.UTC
+        val timed = Cadence(setOf(DayOfWeek.SUNDAY), LocalTime.of(19, 0))
+        repository.save(Item("missed", ItemType.Routine, "Bins", cadence = timed, nextDueOn = sunday.minusWeeks(2), completedAt = null))
+        repository.save(Item("today", ItemType.Routine, "Stretch", cadence = sundays, nextDueOn = wednesday))
+        repository.skipMissedRoutines(wednesday, zone)
+        val moved = repository.get("missed")!!
+        assertEquals(sunday, moved.nextDueOn)
+        assertEquals(sunday.atTime(19, 0).toInstant(zone), moved.deadline)
+        assertEquals(ItemStatus.Active, moved.status)
+        assertNull(moved.completedAt)
+        assertEquals(wednesday, repository.get("today")!!.nextDueOn)
+        assertEquals(emptyList(), repository.active(wednesday).map { it.id }.filter { it == "missed" })
+    }
+
+    @Test
     fun advancingARoutineKeepsOneRowAndSetsTheDeadline() = runBlocking {
         val zone = ZoneId.systemDefault()
         val timed = Cadence(setOf(DayOfWeek.SUNDAY), LocalTime.of(9, 0))
