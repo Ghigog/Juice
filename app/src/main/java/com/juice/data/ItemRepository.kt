@@ -92,6 +92,19 @@ class ItemRepository(
 
     suspend fun get(id: String): Item? = dao.get(id)?.toItem()
 
+    /** Sets the reminder of every Active item again, a Routine due on a later day included; alarms do not survive a reboot or an update. */
+    suspend fun resyncReminders() {
+        allActive().forEach(reminders::sync)
+    }
+
+    /** Every Active item, a Routine due on a later day included, hidden characters' ones too. */
+    suspend fun allActive(): List<Item> = dao.allActive().map { it.toItem() }
+
+    /** Sets the reminder of [id] again from its saved state; a Routine whose reminder just went off moves on to its next due day. */
+    suspend fun resyncReminder(id: String) {
+        get(id)?.let(reminders::sync)
+    }
+
     /** Items still to do: completed and archived ones are left out. */
     suspend fun active(today: LocalDate = LocalDate.now()): List<Item> =
         dao.active(today.toEpochDay()).map { it.toItem() }.visible()

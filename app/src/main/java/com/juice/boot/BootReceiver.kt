@@ -14,23 +14,24 @@ import kotlinx.coroutines.launch
 import java.time.Clock
 
 /**
- * After a reboot, sets the reminder alarms again (alarms do not survive one) whatever the overlay permission,
- * and brings the trigger strip back only when overlay permission is granted.
+ * After a reboot or an app update, sets the reminder alarms again (alarms do not survive a reboot) whatever the overlay
+ * permission, Routines due on a later day included, and after a reboot brings the trigger strip back only when overlay
+ * permission is granted.
  */
 class BootReceiver : BroadcastReceiver() {
     internal var scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     internal var clock: Clock = Clock.systemDefaultZone()
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         if (shouldStartStrip(intent.action, OverlayPermission.isGranted(context))) {
             OverlayService.start(context)
         }
         val pending = goAsync()
         scope.launch {
             try {
-                val items = (context.applicationContext as JuiceApplication).container.items.active()
-                ReminderScheduler(context, clock).rescheduleAll(items)
+                val repository = (context.applicationContext as JuiceApplication).container.items
+                ReminderScheduler(context, clock).rescheduleAll(repository.allActive())
             } finally {
                 pending?.finish()
             }

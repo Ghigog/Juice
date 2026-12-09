@@ -72,7 +72,7 @@ internal val NUDGE_TICK: Duration = Duration.ofSeconds(30)
 internal fun nudgeTicker(items: List<Item>, clock: Clock): Flow<DeadlineNudge> = flow {
     while (true) {
         val now = clock.instant()
-        val nudge = deadlineNudge(items, now)
+        val nudge = deadlineNudge(items, now, clock.zone)
         emit(nudge)
         val untilChange = nudge.nextChange?.let { Duration.between(now, it) } ?: return@flow
         val wait = if (nudge.incomingCount > 0) minOf(NUDGE_TICK, untilChange) else untilChange
@@ -178,6 +178,8 @@ class OverlayService : Service() {
                 val active = todayChanges(this@OverlayService, clock).flatMapLatest { day ->
                     repository.repairCadences(day)
                     repository.repairClockTimeLists(day)
+                    // A Routine's alarm is set again for its next due day, including one not due today.
+                    repository.resyncReminders()
                     repository.observeActive(day)
                 }
                 active.collect {

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,12 +33,18 @@ import com.juice.core.routine.Cadence
 import com.juice.feedback.FeedbackEvent
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.time.format.TextStyle
 import java.util.Locale
 
 private const val DEADLINE_DAYS = 7
 private val INTERVAL_WEEKS = 1..4
 private val INTERVAL_DAYS = 2..6
+
+/** The times of day a Routine can be set to: morning, midday and the evening hours. */
+internal val ROUTINE_TIMES: List<LocalTime> = listOf(7, 8, 9, 12, 17, 18, 19, 20, 21).map { LocalTime.of(it, 0) }
 
 /** The Repeat picker's options: every day, every 2..6 days, every week. */
 internal val REPEAT_CADENCES: List<Cadence> =
@@ -52,6 +60,7 @@ fun ChipPickers(
     locale: Locale = Locale.getDefault(),
 ) {
     RepeatPicker(state, hud, actions, today)
+    TimePicker(state, hud, actions, locale)
     val picker = state.chipPicker ?: return
     val item = state.items.firstOrNull { it.id == picker.itemId } ?: return
     val span = picker.span
@@ -101,11 +110,29 @@ private fun RepeatPicker(state: OverlayShellState, hud: Hud, actions: OverlayAct
                 for (cadence in REPEAT_CADENCES) {
                     val days = cadence.intervalDays
                     val label = if (days == 1) stringResource(R.string.repeat_picker_day) else pluralStringResource(R.plurals.repeat_picker_days, days, days)
-                    Option(hud, actions, label, "repeatPickerDays$days") { state.setCadence(item, cadence) }
+                    // A Routine keeps its time of day whatever it repeats on.
+                    Option(hud, actions, label, "repeatPickerDays$days") { state.setCadence(item, cadence.copy(time = item.cadence?.time)) }
                 }
                 Option(hud, actions, stringResource(R.string.repeat_picker_week), "repeatPickerWeek") {
                     state.setCadence(item, Cadence(setOf(today.dayOfWeek), item.cadence?.time))
+                }
+                Option(hud, actions, stringResource(R.string.repeat_picker_time), TAG_REPEAT_PICKER_TIME) { state.openTimePicker(item) }
+        }
+    }
+}
+
+/** The time picker for a Routine: choosing a time (or none) sets it and closes it, tapping outside just closes it. */
+@Composable
+private fun TimePicker(state: OverlayShellState, hud: Hud, actions: OverlayActions, locale: Locale) {
+    val item = state.items.firstOrNull { it.id == state.timePickerItemId } ?: return
+    val format = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
+    PickerLayer(onDismiss = state::dismissTimePicker) {
+        PickerPanel {
+            Title(stringResource(R.string.time_picker_title))
+            for (time in ROUTINE_TIMES) {
+                Option(hud, actions, format.format(time), "timePicker${time.hour}") { state.setCadenceTime(item, time) }
             }
+            Option(hud, actions, stringResource(R.string.time_picker_none), TAG_TIME_PICKER_NONE) { state.setCadenceTime(item, null) }
         }
     }
 }
@@ -136,6 +163,8 @@ private fun PickerPanel(content: @Composable () -> Unit) {
             Modifier
                 .background(JuiceColors.white(0.14f))
                 .border(1.dp, JuiceColors.white(0.28f), JuiceShapes.Card)
+                // A long list of options scrolls on a short screen.
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
         ) { content() }
     }
@@ -184,3 +213,5 @@ private fun Option(hud: Hud, actions: OverlayActions, label: String, tag: String
 
 const val TAG_CHIP_PICKER_TITLE = "chipPickerTitle"
 const val TAG_CHIP_PICKER_SCRIM = "chipPickerScrim"
+const val TAG_REPEAT_PICKER_TIME = "repeatPickerTime"
+const val TAG_TIME_PICKER_NONE = "timePickerNone"

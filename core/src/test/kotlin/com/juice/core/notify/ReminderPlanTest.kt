@@ -38,8 +38,14 @@ class ReminderPlanTest {
     }
 
     @Test
-    fun `a later cadence time still notifies at 8`() {
-        val cadence = everyTwoDays.copy(time = LocalTime.of(18, 0))
+    fun `a later cadence time notifies an hour before it`() {
+        val cadence = everyTwoDays.copy(time = LocalTime.of(19, 0))
+        assertEquals(at(day, 18), plan(routine(day, cadence), at(day, 6), zone)?.at)
+    }
+
+    @Test
+    fun `a time just after 8 notifies at 8`() {
+        val cadence = everyTwoDays.copy(time = LocalTime.of(8, 30))
         assertEquals(at(day, 8), plan(routine(day, cadence), at(day, 6), zone)?.at)
     }
 
@@ -50,8 +56,24 @@ class ReminderPlanTest {
     }
 
     @Test
-    fun `a routine whose moment has passed plans nothing`() {
-        assertNull(plan(routine(day), at(day, 9), zone))
+    fun `once a due day's moment has passed the next due day is reminded`() {
+        assertEquals(at(day.plusDays(2), 8), plan(routine(day), at(day, 9), zone)?.at)
+    }
+
+    @Test
+    fun `a missed weekday routine reminds on each of its next due days`() {
+        // 10 March 2026 is a Tuesday; the bins go out Tuesday, Thursday and Sunday at 7pm.
+        val bins = routine(day, Cadence(setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SUNDAY), LocalTime.of(19, 0)))
+        assertEquals(at(day, 18), plan(bins, at(day, 12), zone)?.at)
+        assertEquals(at(day.plusDays(2), 18), plan(bins, at(day, 18), zone)?.at)
+        assertEquals(at(day.plusDays(5), 18), plan(bins, at(day.plusDays(2), 20), zone)?.at)
+        // Weeks after a missed tick it still reminds on the next bin day.
+        assertEquals(at(day.plusDays(21), 18), plan(bins, at(day.plusDays(20), 12), zone)?.at)
+    }
+
+    @Test
+    fun `a routine with no cadence reminds its due day only`() {
+        assertNull(plan(routine(day).copy(cadence = null), at(day, 9), zone))
     }
 
     @Test

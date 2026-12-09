@@ -126,6 +126,21 @@ class ItemRepositoryTest {
     }
 
     @Test
+    fun resyncingSetsEveryActiveItemsReminderAgainARoutineDueLaterIncluded() = runBlocking {
+        val reminders = withReminders()
+        repository.save(item("a"))
+        repository.save(item("done", ItemStatus.Completed))
+        repository.save(Item("r", ItemType.Routine, "Bins", cadence = Cadence(setOf(DayOfWeek.SUNDAY)), nextDueOn = today.plusDays(3)))
+        reminders.synced.clear()
+        repository.resyncReminders()
+        assertEquals(setOf("a", "r"), reminders.synced.map { it.id }.toSet())
+        reminders.synced.clear()
+        repository.resyncReminder("r")
+        repository.resyncReminder("gone")
+        assertEquals(listOf("r"), reminders.synced.map { it.id })
+    }
+
+    @Test
     fun deletingCancelsTheReminder() = runBlocking {
         val reminders = withReminders()
         repository.save(item("a"))

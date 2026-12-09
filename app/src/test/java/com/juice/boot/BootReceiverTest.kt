@@ -6,6 +6,9 @@ import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import com.juice.core.intake.ItemType
 import com.juice.core.model.Item
+import com.juice.core.routine.Cadence
+import java.time.DayOfWeek
+import java.time.LocalDate
 import com.juice.data.ItemRepository
 import com.juice.data.JuiceDatabase
 import kotlinx.coroutines.CoroutineScope
@@ -36,7 +39,7 @@ class BootReceiverTest {
         clock = Clock.fixed(now, ZoneOffset.UTC)
     }
 
-    private fun store(vararg ids: String) = runBlocking {
+    private fun store(vararg ids: String, routineDueLater: Boolean = false) = runBlocking {
         val database = JuiceDatabase.open(context)
         withContext(Dispatchers.IO) { database.clearAllTables() }
         val repository = ItemRepository(database.itemDao())
@@ -44,6 +47,9 @@ class BootReceiverTest {
             repository.save(
                 Item(it, ItemType.Task, "Call $it", notifyAt = Instant.parse("2026-01-01T09:00:00Z"), notifyText = "Call $it now"),
             )
+        }
+        if (routineDueLater) {
+            repository.save(Item("r", ItemType.Routine, "Bins", cadence = Cadence(setOf(DayOfWeek.SUNDAY)), nextDueOn = LocalDate.of(2026, 1, 4)))
         }
     }
 
@@ -64,6 +70,22 @@ class BootReceiverTest {
         store("a")
         receive(Intent.ACTION_BOOT_COMPLETED)
         assertEquals(1, alarms.scheduledAlarms.size)
+        assertEquals(null, shadowOf(context).nextStartedService)
+    }
+
+    @Test
+    fun bootAlsoSchedulesARoutineDueOnALaterDay() {
+        store("a", routineDueLater = true)
+        receive(Intent.ACTION_BOOT_COMPLETED)
+        assertEquals(2, alarms.scheduledAlarms.size)
+        assertTrue(alarms.scheduledAlarms.any { it.triggerAtMs == Instant.parse("2026-01-04T08:00:00Z").toEpochMilli() })
+    }
+
+    @Test
+    fun anAppUpdateSchedulesTheAlarmsAgainWithoutStartingTheStrip() {
+        store("a", routineDueLater = true)
+        receive(Intent.ACTION_MY_PACKAGE_REPLACED)
+        assertEquals(2, alarms.scheduledAlarms.size)
         assertEquals(null, shadowOf(context).nextStartedService)
     }
 

@@ -28,7 +28,11 @@ import com.juice.core.routine.Cadence
 import com.juice.data.ItemRepository
 import com.juice.data.JuiceDatabase
 import java.time.DayOfWeek
+import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneOffset
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -148,6 +152,39 @@ class ChipPickersTest {
             compose.onAllNodes(tagStartsWith("chipPickerDays"))[it].assertHeightIsAtLeast(44.dp)
         }
         compose.onAllNodes(tagStartsWith("chipPickerWeeks"))[0].assertHeightIsAtLeast(44.dp)
+    }
+
+    @Test fun theTimePickerSetsAndClearsARoutinesTimeKeepingItsDays() {
+        val days = setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SUNDAY)
+        val item = Item("i", ItemType.Routine, "bins", cadence = Cadence(days), nextDueOn = today.plusDays(1))
+        state = OverlayShellState(
+            ItemRepository(db.itemDao()), CoroutineScope(Dispatchers.Unconfined), listOf(item), today = today,
+            clock = Clock.fixed(Instant.parse("2026-10-28T12:00:00Z"), ZoneOffset.UTC),
+        )
+        state.openRepeatPicker(item)
+        compose.setContent { ChipPickers(state, Hud(), actions, today, Locale.ENGLISH) }
+        compose.onNodeWithTag(TAG_REPEAT_PICKER_TIME).performClick()
+        assertNull(state.repeatPickerItemId)
+        compose.onAllNodes(tagStartsWith("timePicker")).assertCountEquals(ROUTINE_TIMES.size + 1)
+        compose.onNodeWithTag("timePicker19").performClick()
+        val timed = state.items.single()
+        assertEquals(Cadence(days, LocalTime.of(19, 0)), timed.cadence)
+        assertEquals(Instant.parse("2026-10-29T19:00:00Z"), timed.deadline)
+        assertNull(state.timePickerItemId)
+
+        state.openTimePicker(timed)
+        compose.onNodeWithTag(TAG_TIME_PICKER_NONE).performClick()
+        assertEquals(Cadence(days), state.items.single().cadence)
+        assertNull(state.items.single().deadline)
+    }
+
+    @Test fun aRepeatChoiceKeepsTheRoutinesTime() {
+        val item = Item("i", ItemType.Routine, "bins", cadence = Cadence(DayOfWeek.entries.toSet(), LocalTime.of(19, 0)), nextDueOn = today)
+        state = OverlayShellState(ItemRepository(db.itemDao()), CoroutineScope(Dispatchers.Unconfined), listOf(item), today = today)
+        state.openRepeatPicker(item)
+        compose.setContent { ChipPickers(state, Hud(), actions, today, Locale.ENGLISH) }
+        compose.onNodeWithTag("repeatPickerDays2").performClick()
+        assertEquals(LocalTime.of(19, 0), state.items.single().cadence?.time)
     }
 
     @Test fun weekdayPickerOffersSevenWeekdaysAndCloses() {
