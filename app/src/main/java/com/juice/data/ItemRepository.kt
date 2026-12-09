@@ -1,6 +1,7 @@
 package com.juice.data
 
 import com.juice.core.card.toCard
+import com.juice.core.category.Category
 import com.juice.core.intake.IntakeCard
 import com.juice.core.intake.IntakeField
 import com.juice.core.intake.ItemType
@@ -116,6 +117,10 @@ class ItemRepository(
     /** Active items in the category [categoryId], re-emitted whenever they change. */
     fun observeActive(today: LocalDate = LocalDate.now(), categoryId: String): Flow<List<Item>> =
         dao.observeActive(today.toEpochDay(), categoryId).visible()
+
+    /** Main's Active items plus every Routine due by [today] from the other categories, so none has to be looked for. */
+    fun observeMain(today: LocalDate = LocalDate.now()): Flow<List<Item>> =
+        dao.observeMain(today.toEpochDay(), Category.MAIN_ID).visible()
 
     /** Puts [id] first in [categoryId]; it leaves the list it was in. */
     suspend fun moveToCategory(id: String, categoryId: String) = writes.withLock {
