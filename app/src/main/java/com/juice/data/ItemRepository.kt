@@ -92,6 +92,19 @@ class ItemRepository(
 
     suspend fun get(id: String): Item? = dao.get(id)?.toItem()
 
+    /** Sets the reminder of every Active item again, a Routine due on a later day included; alarms do not survive a reboot or an update. */
+    suspend fun resyncReminders() {
+        allActive().forEach(reminders::sync)
+    }
+
+    /** Every Active item, a Routine due on a later day included, hidden characters' ones too. */
+    suspend fun allActive(): List<Item> = dao.allActive().map { it.toItem() }
+
+    /** Sets the reminder of [id] again from its saved state; a Routine whose reminder just went off moves on to its next due day. */
+    suspend fun resyncReminder(id: String) {
+        get(id)?.let(reminders::sync)
+    }
+
     /** Items still to do: completed and archived ones are left out. */
     suspend fun active(today: LocalDate = LocalDate.now()): List<Item> =
         dao.active(today.toEpochDay()).map { it.toItem() }.visible()
@@ -165,6 +178,20 @@ class ItemRepository(
     /** Completing or skipping a Routine's occurrence: it moves on to its next due day and stays Active. */
     suspend fun advanceRoutine(id: String, today: LocalDate = LocalDate.now()) {
         get(id)?.let { save(it.advance(today).copy(completedAt = clock())) }
+    }
+
+    /**
+     * A Routine whose due day passed without a tick or a dismiss is let go for that day: it moves to its first due day on
+     * or after [today], earning and costing nothing, so the next occurrence comes in instead of the missed one staying.
+     */
+    suspend fun skipMissedRoutines(today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()) {
+        dao.routines().map { it.toItem() }.forEach { item ->
+            val cadence = item.cadence ?: return@forEach
+            val due = item.nextDueOn ?: return@forEach
+            if (!due.isBefore(today)) return@forEach
+            val next = cadence.catchUp(due, today)
+            save(item.copy(nextDueOn = next, deadline = cadence.deadlineOn(next, zone)))
+        }
     }
 
     /**

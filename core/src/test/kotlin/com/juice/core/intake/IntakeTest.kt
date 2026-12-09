@@ -230,6 +230,21 @@ class IntakeTest {
         assertEquals(cadence(java.time.DayOfWeek.FRIDAY), routine("weekly on Friday").cadence)
     }
 
+    @Test fun rulesReadWeekdayListsWithOxfordCommasOrNoCommas() {
+        val bins = cadence(java.time.DayOfWeek.TUESDAY, java.time.DayOfWeek.THURSDAY, java.time.DayOfWeek.SUNDAY)
+        assertEquals(bins, routine("take out the trash every Tuesday Thursday and Sunday").cadence)
+        assertEquals(bins, routine("take out the trash every tuesday, thursday, and sunday").cadence)
+        assertEquals(bins, routine("take out the trash every Tue/Thu & Sun").cadence)
+        assertEquals(
+            cadence(java.time.DayOfWeek.TUESDAY, java.time.DayOfWeek.THURSDAY, java.time.DayOfWeek.SUNDAY, time = java.time.LocalTime.of(19, 0)),
+            routine("take out the trash every Tuesday Thursday and Sunday at 7pm").cadence,
+        )
+        assertEquals(
+            Triple(ItemType.Routine, listOf(ChipKind.Interval, ChipKind.Weekday, ChipKind.Weekday, ChipKind.Weekday), listOf("every", "Tuesday", "Thursday", "Sunday")),
+            spans("take out the trash every Tuesday Thursday and Sunday"),
+        )
+    }
+
     @Test fun rulesKeepGoalWithoutCadencePhrase() {
         assertEquals(ItemType.Goal, routine("call mum on Sunday").type)
         assertNull(routine("call mum on Sunday").cadence)

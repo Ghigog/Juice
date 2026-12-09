@@ -224,8 +224,9 @@ fun OverlayShell(
         writingBack.leave = ::leaveWriting
         writingBack.isRecapOpen = { recapOpen }
         writingBack.closeRecap = { recapOpen = false }
-        writingBack.isPickerOpen = { state.chipPicker != null || state.repeatPickerItemId != null }
-        writingBack.closePicker = { state.dismissChipPicker(); state.dismissRepeatPicker() }
+        // The Routines view's pickers belong to its own list.
+        writingBack.isPickerOpen = { state.pickerOpen || (routinesOpen && state.routines.pickerOpen) }
+        writingBack.closePicker = { state.dismissPickers(); if (routinesOpen) state.routines.dismissPickers() }
         writingBack.isRoutinesOpen = { routinesOpen }
         writingBack.closeRoutines = { routinesOpen = false }
     }
@@ -554,6 +555,8 @@ fun OverlayShell(
             }
             if (ringPreview > 0) SwipeRing(settings, hud)
             ChipPickers(state, hud, actions)
+            // The Routines view's cards are its own list's, so their pickers open there.
+            if (routinesOpen) ChipPickers(state.routines, hud, actions)
             }
             if (cardPops.centres.isNotEmpty()) {
                 // Each card explodes where it was, drawn here because the card and the carousel clip to their own bounds.

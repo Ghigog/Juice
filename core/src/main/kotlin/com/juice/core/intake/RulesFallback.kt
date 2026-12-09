@@ -82,9 +82,11 @@ object RulesFallback {
     private val listColon = Regex("""(?<!\d):|:(?!\d)""")
     private val dayWord = Regex("""\b(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""", RegexOption.IGNORE_CASE)
     private const val WEEKDAY = """(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b"""
+    /** Between two weekdays in a list: ", ", ", and ", " and ", "/", "&" or just a space ("Tuesday Thursday and Sunday"). */
+    private const val WEEKDAY_SEPARATOR = """(?:\s*[,/&]\s*(?:and\s+)?|\s+(?:and\s+)?)"""
     private val dailyPhrase = Regex("""\b(?:every ?day|daily)\b""", RegexOption.IGNORE_CASE)
     private val weekdayCadence = Regex(
-        """\b(?:every|weekly on)\s+($WEEKDAY(?:\s*(?:,|/|&|\band\b)\s*$WEEKDAY)*)""",
+        """\b(?:every|weekly on)\s+($WEEKDAY(?:$WEEKDAY_SEPARATOR$WEEKDAY)*)""",
         RegexOption.IGNORE_CASE,
     )
     private val weekdayAnywhere = Regex("""\b$WEEKDAY""", RegexOption.IGNORE_CASE)

@@ -44,6 +44,7 @@ import java.time.DayOfWeek
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.util.UUID
 import kotlin.math.abs
@@ -299,8 +300,32 @@ class OverlayShellState(
         repeatPickerItemId = item.id
     }
 
+    /** The id of the Routine whose time picker is open, if any. */
+    var timePickerItemId by mutableStateOf<String?>(null)
+        private set
+
+    /** Swaps the Repeat picker for the time picker of [item]. */
+    fun openTimePicker(item: Item) {
+        repeatPickerItemId = null
+        timePickerItemId = item.id
+    }
+
+    fun dismissTimePicker() {
+        timePickerItemId = null
+    }
+
     fun dismissRepeatPicker() {
         repeatPickerItemId = null
+    }
+
+    /** True while a chip, Repeat or time picker is open. */
+    val pickerOpen: Boolean get() = chipPicker != null || repeatPickerItemId != null || timePickerItemId != null
+
+    /** Closes whichever picker is open. */
+    fun dismissPickers() {
+        chipPicker = null
+        repeatPickerItemId = null
+        timePickerItemId = null
     }
 
     /** True while a card's title is being edited; the shell hides the capture field meanwhile. */
@@ -470,15 +495,15 @@ class OverlayShellState(
 
     /** The user picks a new deadline [day] on the deadline chip [span]; the title says it and a late parse will not change it. */
     fun setDeadlineDay(item: Item, span: ChipSpan, day: LocalDate) =
-        rewriteChip(item, IntakeField.Deadline) { withDeadlineDay(it, span, day, now()) }
+        rewriteChip(item, span, IntakeField.Deadline) { withDeadlineDay(it, span, day, now()) }
 
     /** The user picks the interval [weeks] on the interval chip [span]. */
     fun setCadenceInterval(item: Item, span: ChipSpan, weeks: Int) =
-        rewriteChip(item, IntakeField.Cadence) { withInterval(it, span, weeks) }
+        rewriteChip(item, span, IntakeField.Cadence) { withInterval(it, span, weeks) }
 
     /** The user picks the interval [days] on the interval chip [span]. */
     fun setCadenceIntervalDays(item: Item, span: ChipSpan, days: Int) =
-        rewriteChip(item, IntakeField.Cadence) { withIntervalDays(it, span, days) }
+        rewriteChip(item, span, IntakeField.Cadence) { withIntervalDays(it, span, days) }
 
     /** The user picks a [cadence] for a Routine from its Repeat picker; the title is untouched and a late parse will not undo it. */
     fun setCadence(item: Item, cadence: Cadence) {
@@ -486,14 +511,29 @@ class OverlayShellState(
         edit(item.id, IntakeField.Cadence) { it.asRoutine(cadence, today) }
     }
 
+    /**
+     * The user picks the [time] of day a Routine is due, or none; it keeps its days and due day, and its reminder and the
+     * handle's turning follow the new time.
+     */
+    fun setCadenceTime(item: Item, time: LocalTime?) {
+        timePickerItemId = null
+        val cadence = items.firstOrNull { it.id == item.id }?.cadence ?: return
+        edit(item.id, IntakeField.Cadence) {
+            val timed = cadence.copy(time = time)
+            it.copy(cadence = timed, deadline = it.nextDueOn?.let { due -> timed.deadlineOn(due, clock.zone) })
+        }
+    }
+
     /** The user picks the weekday [to] on the weekday chip [span]. */
     fun setCadenceWeekday(item: Item, span: ChipSpan, to: DayOfWeek) =
-        rewriteChip(item, IntakeField.Cadence) { withWeekday(it, span, to) }
+        rewriteChip(item, span, IntakeField.Cadence) { withWeekday(it, span, to) }
 
     /** Rewrites the title of [item] and sorts it again by what it now says; marks [field], not Title, as the user's. */
-    private fun rewriteChip(item: Item, field: IntakeField, rewrite: (String) -> String) {
+    private fun rewriteChip(item: Item, span: ChipSpan, field: IntakeField, rewrite: (String) -> String) {
         chipPicker = null
         val current = items.firstOrNull { it.id == item.id } ?: return
+        // The title may have changed since the chip was tapped; a span past its end no longer names a word in it.
+        if (span.range.last >= current.title.length) return
         val title = rewrite(current.title)
         val parsed = RulesFallback.classify(title, now())
         edit(item.id, field) {

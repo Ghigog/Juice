@@ -126,6 +126,21 @@ class ItemRepositoryTest {
     }
 
     @Test
+    fun resyncingSetsEveryActiveItemsReminderAgainARoutineDueLaterIncluded() = runBlocking {
+        val reminders = withReminders()
+        repository.save(item("a"))
+        repository.save(item("done", ItemStatus.Completed))
+        repository.save(Item("r", ItemType.Routine, "Bins", cadence = Cadence(setOf(DayOfWeek.SUNDAY)), nextDueOn = today.plusDays(3)))
+        reminders.synced.clear()
+        repository.resyncReminders()
+        assertEquals(setOf("a", "r"), reminders.synced.map { it.id }.toSet())
+        reminders.synced.clear()
+        repository.resyncReminder("r")
+        repository.resyncReminder("gone")
+        assertEquals(listOf("r"), reminders.synced.map { it.id })
+    }
+
+    @Test
     fun deletingCancelsTheReminder() = runBlocking {
         val reminders = withReminders()
         repository.save(item("a"))
@@ -522,6 +537,22 @@ class ItemRepositoryTest {
         assertEquals(sunday, missed.advance(wednesday).nextDueOn)
         val ontime = missed.copy(nextDueOn = sunday)
         assertEquals(sunday.plusWeeks(1), ontime.advance(wednesday).nextDueOn)
+    }
+
+    @Test
+    fun aMissedRoutineMovesToItsNextDueDayAndOneDueTodayOrLaterStays() = runBlocking {
+        val zone = ZoneOffset.UTC
+        val timed = Cadence(setOf(DayOfWeek.SUNDAY), LocalTime.of(19, 0))
+        repository.save(Item("missed", ItemType.Routine, "Bins", cadence = timed, nextDueOn = sunday.minusWeeks(2), completedAt = null))
+        repository.save(Item("today", ItemType.Routine, "Stretch", cadence = sundays, nextDueOn = wednesday))
+        repository.skipMissedRoutines(wednesday, zone)
+        val moved = repository.get("missed")!!
+        assertEquals(sunday, moved.nextDueOn)
+        assertEquals(sunday.atTime(19, 0).toInstant(zone), moved.deadline)
+        assertEquals(ItemStatus.Active, moved.status)
+        assertNull(moved.completedAt)
+        assertEquals(wednesday, repository.get("today")!!.nextDueOn)
+        assertEquals(emptyList(), repository.active(wednesday).map { it.id }.filter { it == "missed" })
     }
 
     @Test

@@ -3,21 +3,51 @@ package com.juice.core.notify
 import com.juice.core.intake.ItemType
 import com.juice.core.model.Item
 import com.juice.core.model.ItemStatus
+import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
 /** A notification to post at [at] saying [text]. */
 data class Reminder(val at: Instant, val text: String)
 
-/** The morning hour a Routine notifies at when its cadence has no earlier time. */
+/** The morning hour a Routine with no time notifies at; a timed one is never reminded earlier than this unless its time is. */
 private val MORNING: LocalTime = LocalTime.of(8, 0)
+
+/** How long before a timed Routine's time it reminds, and the handle starts to turn. */
+val ROUTINE_REMINDER_LEAD: Duration = Duration.ofHours(1)
+
+/** The most due days looked through for a Routine's next reminder: years of a daily one. */
+private const val MAX_OCCURRENCES = 1000
 
 /** The next reminder for [item] after [now], or null when it should not notify. */
 fun plan(item: Item, now: Instant, zone: ZoneId): Reminder? {
     if (item.status != ItemStatus.Active || item.characterId != null) return null
-    val reminder = if (item.type == ItemType.Routine) routineReminder(item, zone) else itemReminder(item)
-    return reminder?.takeIf { it.at.isAfter(now) }
+    return if (item.type == ItemType.Routine) routineReminder(item, now, zone) else itemReminder(item)?.takeIf { it.at.isAfter(now) }
+}
+
+/**
+ * When a Routine due on [due] reminds: 08:00 with no [time]; with one, an hour before it (not before 08:00), or at the time
+ * itself when that is 08:00 or earlier.
+ */
+fun routineReminderAt(due: LocalDate, time: LocalTime?, zone: ZoneId): Instant {
+    val at = when {
+        time == null -> MORNING
+        time <= MORNING -> time
+        else -> maxOf(time.minus(ROUTINE_REMINDER_LEAD), MORNING)
+    }
+    return due.atTime(at).atZone(zone).toInstant()
+}
+
+/**
+ * When the handle starts turning for [item]: its own reminder, or for a timed Routine the reminder of its due day, so the
+ * handle turns from then to the Routine's time and keeps turning until it is ticked. Null when it has none.
+ */
+fun nudgeStart(item: Item, zone: ZoneId): Instant? {
+    if (item.type != ItemType.Routine) return item.notifyAt
+    val time = item.cadence?.time ?: return null
+    return routineReminderAt(item.nextDueOn ?: return null, time, zone)
 }
 
 private fun itemReminder(item: Item): Reminder? {
@@ -26,8 +56,14 @@ private fun itemReminder(item: Item): Reminder? {
     return Reminder(at, text)
 }
 
-private fun routineReminder(item: Item, zone: ZoneId): Reminder? {
-    val due = item.nextDueOn ?: return null
-    val time = item.cadence?.time?.takeIf { it < MORNING } ?: MORNING
-    return Reminder(due.atTime(time).atZone(zone).toInstant(), item.title)
+/** The first due day from its next one whose reminder is still to come, so a missed or already reminded day does not end its reminders. */
+private fun routineReminder(item: Item, now: Instant, zone: ZoneId): Reminder? {
+    var due = item.nextDueOn ?: return null
+    val cadence = item.cadence
+    repeat(MAX_OCCURRENCES) {
+        val at = routineReminderAt(due, cadence?.time, zone)
+        if (at.isAfter(now)) return Reminder(at, item.title)
+        due = cadence?.nextDueAfter(due) ?: return null
+    }
+    return null
 }

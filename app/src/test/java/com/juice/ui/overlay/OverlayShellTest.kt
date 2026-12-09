@@ -766,6 +766,76 @@ class OverlayShellTest {
         assertEquals(1, closed)
     }
 
+    private val bins = Item(
+        "bins", ItemType.Routine, "Take out the trash every Tuesday, Thursday and Sunday",
+        cadence = Cadence(setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SUNDAY)), nextDueOn = TODAY.plusDays(1),
+    )
+
+    /** Saves [bins] (due tomorrow, so only in the Routines view) and opens the Routines view on it. */
+    private fun showBinsInTheRoutinesView() {
+        runBlocking { repository.save(bins) }
+        show()
+        compose.onNodeWithTag(TAG_ROUTINES).performClick()
+        idle()
+        idle()
+        compose.onNodeWithTag(TAG_ROUTINES_SCREEN).assertIsDisplayed()
+    }
+
+    @Test
+    fun inTheRoutinesViewTappingTheThursdayChipOpensItsPickerAndPickingADayRewritesIt() {
+        showBinsInTheRoutinesView()
+        tapChip("Thursday")
+        compose.onNodeWithTag("chipPickerWeekday${DayOfWeek.MONDAY.name}").performClick()
+        idle()
+        val saved = runBlocking { repository.get("bins")!! }
+        assertEquals("Take out the trash every Tuesday, Monday and Sunday", saved.title)
+        assertEquals(setOf(DayOfWeek.TUESDAY, DayOfWeek.MONDAY, DayOfWeek.SUNDAY), saved.cadence?.days)
+        compose.onNodeWithTag(TAG_ROUTINES_SCREEN).assertIsDisplayed()
+    }
+
+    @Test
+    fun inTheRoutinesViewBackClosesAnOpenPickerBeforeTheView() {
+        showBinsInTheRoutinesView()
+        tapChip("Thursday")
+        compose.onNodeWithTag("chipPickerWeekday${DayOfWeek.MONDAY.name}").assertIsDisplayed()
+        writingBack.back { }
+        idle()
+        compose.onAllNodesWithTag("chipPickerWeekday${DayOfWeek.MONDAY.name}").assertCountEquals(0)
+        compose.onNodeWithTag(TAG_ROUTINES_SCREEN).assertIsDisplayed()
+    }
+
+    @Test
+    fun inTheRoutinesViewTheTitleEditorSavesTheEdit() {
+        showBinsInTheRoutinesView()
+        // Robolectric lays text out too narrow to aim a tap at one word, so the edit is started as a tap on the title starts it.
+        compose.runOnIdle { state.routines.beginTitleEdit(bins) }
+        idle()
+        compose.onNodeWithTag(TAG_TITLE_FIELD).performTextClearance()
+        compose.onNodeWithTag(TAG_TITLE_FIELD).performTextInput("Take out the trash every Tuesday, Thursday and Sunday at 7pm")
+        compose.onNodeWithTag(TAG_TITLE_FIELD).performImeAction()
+        idle()
+        val saved = runBlocking { repository.get("bins")!! }
+        assertEquals(java.time.LocalTime.of(19, 0), saved.cadence?.time)
+        assertEquals(setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SUNDAY), saved.cadence?.days)
+    }
+
+    @Test
+    fun inTheRoutinesViewTheRepeatLineSetsATimeThatTheReminderFollows() {
+        showBinsInTheRoutinesView()
+        compose.onNodeWithTag("cadenceLine").performClick()
+        idle()
+        compose.onNodeWithTag(TAG_REPEAT_PICKER_TIME).performClick()
+        idle()
+        compose.onNodeWithTag("timePicker19").performClick()
+        idle()
+        val saved = runBlocking { repository.get("bins")!! }
+        assertEquals(java.time.LocalTime.of(19, 0), saved.cadence?.time)
+        assertEquals(setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SUNDAY), saved.cadence?.days)
+        assertEquals(TODAY.plusDays(1), saved.nextDueOn)
+        assertEquals(Instant.parse("2026-10-29T19:00:00Z"), saved.deadline)
+        compose.onAllNodesWithTag("timePicker19").assertCountEquals(0)
+    }
+
     @Test
     fun tappingTheTitleOutsideAChipStillEditsIt() {
         show(Item("a", ItemType.Task, "call the dentist"))

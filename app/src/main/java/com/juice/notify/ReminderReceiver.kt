@@ -10,14 +10,37 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import com.juice.JuiceApplication
 import com.juice.R
 import com.juice.overlay.OverlayService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
-/** Posts the planned reminder as a local notification; tapping it opens the overlay. */
+/** Posts the planned reminder as a local notification, tapping it opens the overlay, then sets the item's next one. */
 class ReminderReceiver : BroadcastReceiver() {
+    internal var scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Sets the alarm of item [id] again from its saved state, so a Routine is reminded on its next due day too. */
+    internal var resync: suspend (Context, String) -> Unit = { context, id ->
+        (context.applicationContext as JuiceApplication).container.items.resyncReminder(id)
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
-        val text = intent.getStringExtra(EXTRA_TEXT) ?: return
         val id = intent.data?.lastPathSegment ?: return
+        intent.getStringExtra(EXTRA_TEXT)?.let { post(context, id, it) }
+        val pending = goAsync()
+        scope.launch {
+            try {
+                resync(context, id)
+            } finally {
+                pending?.finish()
+            }
+        }
+    }
+
+    private fun post(context: Context, id: String, text: String) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
