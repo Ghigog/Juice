@@ -808,8 +808,12 @@ class OverlayShellTest {
     @Test
     fun inTheRoutinesViewTappingTheTitleEditsAndSavesIt() {
         showBinsInTheRoutinesView()
+        val before = compose.onRoot(useUnmergedTree = true).printToString()
+        val titleBox = cardTitle().fetchSemanticsNode().boundsInRoot
         tapChip("trash")
         assertEquals(
+            "titleBox=$titleBox held=${state.routines.held} pickers=${state.routines.pickerOpen}\nBEFORE\n$before\nAFTER\n" +
+                compose.onRoot(useUnmergedTree = true).printToString(),
             "bins", state.routines.titleEdit?.itemId,
         )
         assertEquals(
