@@ -108,6 +108,19 @@ class CategoryShellStateTest {
     }
 
     @Test
+    fun aRoutineDueTodayAndSavedLastInMainStillShowsFirst() {
+        val trashDays = Cadence(setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SATURDAY))
+        runBlocking {
+            items.save(Item("trash", ItemType.Routine, "Check the trash", cadence = trashDays, nextDueOn = today, categoryId = main.id))
+            listOf("humanoid", "trade", "scoreboard").forEach { items.save(Item(it, ItemType.Note, it, categoryId = main.id)) }
+            items.save(Item("mics", ItemType.Task, "Put mics away", categoryId = main.id))
+            // Stored last in Main, the way a Routine captured weeks ago sits below newer cards.
+            items.reorder(listOf("humanoid", "trade", "scoreboard", "mics", "trash"))
+        }
+        assertEquals(listOf("trash", "humanoid", "trade", "scoreboard", "mics"), open().items.map { it.id })
+    }
+
+    @Test
     fun steppingStopsAtBothEnds() {
         withWork()
         val state = open()

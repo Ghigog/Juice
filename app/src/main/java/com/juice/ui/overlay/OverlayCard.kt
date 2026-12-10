@@ -525,9 +525,9 @@ internal fun CentreCard(
                             Modifier.testTag("cadenceLine").clickable { state.openRepeatPicker(item) }
                         } else Modifier,
                     )
-                    reminderLabel(item, clock)?.let { at ->
+                    reminderLine(item, clock)?.let { line ->
                         Text(
-                            stringResource(R.string.overlay_will_remind, at),
+                            line,
                             fontSize = JuiceType.Body,
                             lineHeight = JuiceType.BodyLine,
                             color = JuiceColors.white(0.82f),

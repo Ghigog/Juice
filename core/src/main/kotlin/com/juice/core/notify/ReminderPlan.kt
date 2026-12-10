@@ -50,6 +50,19 @@ fun nudgeStart(item: Item, zone: ZoneId): Instant? {
     return routineReminderAt(item.nextDueOn ?: return null, time, zone)
 }
 
+/**
+ * True when [item] is a Routine due by the day of [now] whose reminder for that day has already passed, so [plan] has
+ * moved on to a later due day. It is still due today until it is ticked, so the card says that instead of the later reminder.
+ */
+fun routineDueNow(item: Item, now: Instant, zone: ZoneId): Boolean {
+    if (item.type != ItemType.Routine || item.status != ItemStatus.Active || item.characterId != null) return false
+    val due = item.nextDueOn ?: return false
+    val today = now.atZone(zone).toLocalDate()
+    if (due.isAfter(today)) return false
+    val next = plan(item, now, zone) ?: return true
+    return next.at.atZone(zone).toLocalDate().isAfter(today)
+}
+
 private fun itemReminder(item: Item): Reminder? {
     val at = item.notifyAt ?: return null
     val text = item.notifyText ?: item.title

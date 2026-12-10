@@ -13,6 +13,7 @@ import com.juice.RegisterComposeActivity
 import com.juice.core.intake.ItemType
 import com.juice.core.model.Item
 import com.juice.core.model.ItemStatus
+import com.juice.core.routine.Cadence
 import com.juice.data.ItemRepository
 import com.juice.data.JuiceDatabase
 import kotlinx.coroutines.CoroutineScope
@@ -28,7 +29,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.Clock
+import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneOffset
 
 @RunWith(RobolectricTestRunner::class)
@@ -92,5 +96,35 @@ class ReminderLineTest {
     fun completedItemShowsNoLine() {
         show(goal.copy(notifyAt = Instant.parse("2026-01-02T08:00:00Z"), status = ItemStatus.Completed))
         compose.onAllNodesWithTag(TAG_REMINDER_LINE).assertCountEquals(0)
+    }
+
+    // 2026-01-01 is a Thursday; the clock reads 10:00, after an untimed Routine's 08:00 reminder.
+    private val trash = Item(
+        id = "r", type = ItemType.Routine, title = "Check if trash must be taken out",
+        cadence = Cadence(setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SATURDAY)), nextDueOn = LocalDate.of(2026, 1, 1),
+    )
+
+    @Test
+    fun routineDueTodayAfterItsReminderSaysDueTodayNotItsNextDay() {
+        show(trash)
+        compose.onNodeWithTag(TAG_REMINDER_LINE).assertTextEquals("Due today")
+    }
+
+    @Test
+    fun routineDueTodayBeforeItsReminderSaysWhenItWillRemind() {
+        show(trash.copy(cadence = trash.cadence!!.copy(time = LocalTime.of(18, 0))))
+        compose.onNodeWithTag(TAG_REMINDER_LINE).assertTextEquals("Will remind you: Today 17:00")
+    }
+
+    @Test
+    fun timedRoutineDueTodayAfterItsReminderLeavesItToTheDueLine() {
+        show(trash.copy(cadence = trash.cadence!!.copy(time = LocalTime.of(9, 0))))
+        compose.onAllNodesWithTag(TAG_REMINDER_LINE).assertCountEquals(0)
+    }
+
+    @Test
+    fun routineDueOnALaterDaySaysWhenItWillRemind() {
+        show(trash.copy(nextDueOn = LocalDate.of(2026, 1, 3)))
+        compose.onNodeWithTag(TAG_REMINDER_LINE).assertTextEquals("Will remind you: Sat 3 Jan 08:00")
     }
 }

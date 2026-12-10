@@ -11,7 +11,9 @@ import java.time.LocalTime
 import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ReminderPlanTest {
     private val zone = ZoneOffset.UTC
@@ -107,5 +109,48 @@ class ReminderPlanTest {
     fun `past or missing notifyAt plans nothing`() {
         assertNull(plan(timed(notifyAt = at(day, 5)), at(day, 6), zone))
         assertNull(plan(timed(notifyAt = null), at(day, 6), zone))
+    }
+
+    private val trashDays = Cadence(setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SATURDAY))
+    private val guayaquil = java.time.ZoneId.of("America/Guayaquil")
+    private val thursday = LocalDate.of(2026, 12, 10)
+    private val thursdayAfternoon = Instant.parse("2026-12-10T18:39:00Z")
+
+    @Test
+    fun `a routine due today whose morning reminder passed is still due now while the next reminder is on its next day`() {
+        val trash = routine(thursday, trashDays)
+        assertEquals(LocalDate.of(2026, 12, 12), plan(trash, thursdayAfternoon, guayaquil)?.at?.atZone(guayaquil)?.toLocalDate())
+        assertTrue(routineDueNow(trash, thursdayAfternoon, guayaquil))
+    }
+
+    @Test
+    fun `a routine due today is not due now before its reminder, which is still today`() {
+        val trash = routine(thursday, trashDays)
+        assertFalse(routineDueNow(trash, Instant.parse("2026-12-10T12:00:00Z"), guayaquil))
+    }
+
+    @Test
+    fun `a missed routine from an earlier day is due now`() {
+        assertTrue(routineDueNow(routine(thursday.minusDays(2), trashDays), thursdayAfternoon, guayaquil))
+    }
+
+    @Test
+    fun `a routine due on a later day, a finished one and a non routine are not due now`() {
+        assertFalse(routineDueNow(routine(LocalDate.of(2026, 12, 12), trashDays), thursdayAfternoon, guayaquil))
+        assertFalse(routineDueNow(routine(thursday, trashDays).copy(status = ItemStatus.Completed), thursdayAfternoon, guayaquil))
+        assertFalse(routineDueNow(routine(thursday, trashDays).copy(characterId = "coach"), thursdayAfternoon, guayaquil))
+        assertFalse(routineDueNow(routine(thursday, trashDays).copy(nextDueOn = null), thursdayAfternoon, guayaquil))
+        assertFalse(routineDueNow(timed(), thursdayAfternoon, guayaquil))
+    }
+
+    @Test
+    fun `a routine due today with no later due day is due now`() {
+        assertTrue(routineDueNow(routine(thursday, trashDays).copy(cadence = null), thursdayAfternoon, guayaquil))
+    }
+
+    @Test
+    fun `the day is read in the routine's zone, not UTC`() {
+        // 23:30 in Guayaquil on Thursday is already Friday in UTC; the routine is still due on Thursday there.
+        assertTrue(routineDueNow(routine(thursday, trashDays), Instant.parse("2026-12-11T04:30:00Z"), guayaquil))
     }
 }
