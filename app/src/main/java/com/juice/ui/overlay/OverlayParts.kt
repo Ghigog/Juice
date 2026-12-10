@@ -7,6 +7,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +37,7 @@ import com.juice.core.intake.GroqKey
 import com.juice.core.intake.ItemType
 import com.juice.core.model.Item
 import com.juice.core.notify.plan
+import com.juice.core.notify.routineDueNow
 import com.juice.core.progression.Flavour
 import com.juice.feedback.FeedbackEvent
 import com.juice.groq.KeyCheck
@@ -268,6 +271,18 @@ fun deadlineLabel(deadline: Instant, now: ZonedDateTime = ZonedDateTime.now()): 
 }
 
 const val TAG_REMINDER_LINE = "reminderLine"
+
+/**
+ * The card's reminder line: "Due today" for an untimed Routine due today whose 08:00 reminder has passed (a timed one already
+ * says "Due Today 18:00" in its cadence line), otherwise "Will remind you: …" from [reminderLabel], or null for neither.
+ */
+@Composable
+internal fun reminderLine(item: Item, clock: Clock): String? {
+    if (routineDueNow(item, clock.instant(), clock.zone)) {
+        return if (item.cadence?.time == null) stringResource(R.string.overlay_due_today) else null
+    }
+    return reminderLabel(item, clock)?.let { stringResource(R.string.overlay_will_remind, it) }
+}
 
 /** When [item]'s reminder will fire, as a [deadlineLabel]; null when [plan] schedules none. */
 internal fun reminderLabel(item: Item?, clock: Clock): String? {
