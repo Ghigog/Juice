@@ -820,6 +820,16 @@ class OverlayShellTest {
     }
 
     @Test
+    fun inTheRoutinesViewTappingTheReminderLineOpensTheTimePicker() {
+        showBinsInTheRoutinesView()
+        compose.onNodeWithTag(TAG_REMINDER_LINE).performClick()
+        idle()
+        compose.onNodeWithTag("timePicker19").performClick()
+        idle()
+        assertEquals(java.time.LocalTime.of(19, 0), runBlocking { repository.get("bins")!! }.cadence?.time)
+    }
+
+    @Test
     fun inTheRoutinesViewTheRepeatLineSetsATimeThatTheReminderFollows() {
         showBinsInTheRoutinesView()
         compose.onNodeWithTag("cadenceLine").performClick()
