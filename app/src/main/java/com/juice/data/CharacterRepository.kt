@@ -12,6 +12,7 @@ import com.juice.core.character.CoachTask
 import com.juice.core.intake.ItemType
 import com.juice.core.memory.Memory
 import com.juice.core.model.Item
+import com.juice.core.model.ItemStatus
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -60,9 +61,13 @@ class CharacterRepository(
     /**
      * Adds the one creator card once [level] reaches [Characters.CREATOR_UNLOCK_LEVEL] and the cap is not reached.
      * It is made once: after it is used or dismissed it stays archived or completed and is never made again.
+     * Below that level an unused creator card, handed out early by an older build, is taken back until then.
      */
     suspend fun createCreatorCardIfDue(level: Int) {
-        if (level < Characters.CREATOR_UNLOCK_LEVEL) return
+        if (level < Characters.CREATOR_UNLOCK_LEVEL) {
+            if (items.get(CREATOR_CARD_ID)?.status == ItemStatus.Active) items.delete(CREATOR_CARD_ID)
+            return
+        }
         if ((created?.list()?.size ?: return) >= Characters.MAX_CREATED_CHARACTERS) return
         if (items.get(CREATOR_CARD_ID) != null) return
         items.save(Item(CREATOR_CARD_ID, ItemType.Task, "Summon a new coach"))
