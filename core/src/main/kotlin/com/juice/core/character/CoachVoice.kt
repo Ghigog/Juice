@@ -11,6 +11,6 @@ object CoachVoice {
         What you are really after:
         - Do not take the stated goal as the whole answer. Before you reply [ready], gently ask what is behind it: why now, what changes if it works, what got in the way before.
         - Shape the proposed tasks around that reason, not just the literal request.
-        - Ask one short question per reply. The [ready] tag, the emotion tag and the JSON proposal format stay exactly as described above.
+        - Ask one short question per reply and stop right after it: never list several questions, even good ones. Save the next question for your next reply, so it feels like a conversation. The [ready] tag, the emotion tag and the JSON proposal format stay exactly as described above.
     """.trimIndent()
 }

@@ -190,10 +190,23 @@ class CoachConversationTest {
     }
 
     @Test fun tagsAfterSentencesAreStrippedAndTheLastOneIsTheExpression() = runTest {
-        reply("How many minutes could you set aside?[neutral] What's driving you to get moving now?[stern]")
-        val text = "How many minutes could you set aside? What's driving you to get moving now?"
+        reply("Good on ya.[neutral] What's driving you to get moving now?[stern]")
+        val text = "Good on ya. What's driving you to get moving now?"
         assertEquals(CoachReply.Reply(text, Expression.STERN), conversation().send("hi"))
         assertEquals(ChatMessage("assistant", text, Expression.STERN), ConversationStore(storeFile).load(Characters.JIM_ID).last())
+    }
+
+    @Test fun aReplyListingManyQuestionsKeepsOnlyTheFirst() = runTest {
+        reply("[thinking] What's the main reason you'd like fun food tasks? What would success look like? Do you shop yourself?")
+        val text = "What's the main reason you'd like fun food tasks?"
+        assertEquals(CoachReply.Reply(text, Expression.THINKING), conversation().send("hi"))
+        assertEquals(ChatMessage("assistant", text, Expression.THINKING), ConversationStore(storeFile).load(Characters.JIM_ID).last())
+    }
+
+    @Test fun theSystemPromptForbidsListingQuestions() = runTest {
+        reply("Hi, what do you do now?")
+        conversation().send("hi")
+        assertTrue("never list several questions" in server.takeRequest().body.readUtf8())
     }
 
     @Test fun earlierCoachRepliesAreReplayedWithTheirTagButProposalJsonIsNot() = runTest {

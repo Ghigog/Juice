@@ -7,6 +7,7 @@ import com.juice.core.character.CoachProposalResult
 import com.juice.core.character.CoachTask
 import com.juice.core.character.CoachVoice
 import com.juice.core.character.Expression
+import com.juice.core.character.OneQuestion
 import com.juice.core.memory.MemoryPrompt
 import com.juice.core.memory.MemoryUpdate
 import com.juice.core.memory.MemoryUpdateResult
@@ -69,7 +70,9 @@ class CoachConversation(
         return try {
             val raw = client.chat(systemPrompt(), replayed() + turn.last()).trimEnd()
             val ready = raw.endsWith(READY_TAG)
-            val (expression, text) = Expression.parse(if (ready) raw.removeSuffix(READY_TAG).trimEnd() else raw)
+            val (expression, parsed) = Expression.parse(if (ready) raw.removeSuffix(READY_TAG).trimEnd() else raw)
+            // A question-asking reply keeps only its first question, so a runaway list never reaches the player or the history.
+            val text = if (ready) parsed else OneQuestion.trim(parsed)
             messages += turn.last()
             messages += ChatMessage("assistant", text, expression)
             store.save(character.id, messages)
