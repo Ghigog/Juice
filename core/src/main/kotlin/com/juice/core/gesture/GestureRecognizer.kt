@@ -28,9 +28,9 @@ sealed interface GestureResult {
 }
 
 /**
- * Tick and X are read by shape: the path is split into near-straight segments at sharp turns, and only
- * lengths and angles are compared, so size and place do not matter. A tick is a down-right segment then a
- * longer up-right one; an X is two crossing lines of mirrored slant, drawn in any order and direction.
+ * Tick and X are read by shape, comparing only lengths and angles, so size and place do not matter. A tick is
+ * split at its lowest point into a downstroke and an upstroke that rises to the right; an X is split into
+ * near-straight segments at sharp turns and must be two crossing lines of mirrored slant, in any order and direction.
  * Stars and circles use a $1 recogniser (Wobbrock et al.) without rotation normalisation: resample, scale to a
  * unit square, translate to the centroid, then compare with the templates by mean point distance.
  * Screen coordinates, y grows downward. Multi-stroke input is passed as one concatenated path, except for the five-spoke star, which
@@ -52,9 +52,8 @@ class GestureRecognizer(private val threshold: Double = DEFAULT_THRESHOLD) {
 
     fun recognise(stroke: List<GesturePoint>): GestureResult {
         if (stroke.size < 2 || pathLength(stroke) == 0.0) return GestureResult.NotRecognised
-        val segments = segments(stroke)
-        tick(segments)?.let { return GestureResult.Checkmark(it) }
-        cross(segments)?.let { return GestureResult.Dismiss(it) }
+        tick(stroke)?.let { return GestureResult.Checkmark(it) }
+        cross(segments(stroke))?.let { return GestureResult.Dismiss(it) }
         val candidate = normalise(stroke)
         val best = templates
             .map { it to score(candidate, it.normalised) }
@@ -103,14 +102,31 @@ class GestureRecognizer(private val threshold: Double = DEFAULT_THRESHOLD) {
         return merged.filter { it.size >= 2 }.map { Segment(it.first(), it.last(), it) }
     }
 
-    /** A down-right segment then a longer up-right one, or null. */
-    private fun tick(segments: List<Segment>): Double? {
-        if (segments.size != 2 || segments.any { it.straightness < MIN_STRAIGHTNESS }) return null
-        val (down, up) = segments
-        if (down.dx <= 0 || down.dy <= 0 || up.dx <= 0 || up.dy >= 0) return null
-        if (down.angle !in SLANT || 180.0 - up.angle !in SLANT) return null
-        if (up.length < down.length * TICK_RATIO || down.length < up.length * TICK_MIN_HOOK) return null
-        return confidence(segments.sumOf { it.straightness } / 2)
+    /**
+     * A tick is read from its lowest point: the part before it must run down (rightward or near-vertical), the
+     * part after it must rise to the right and be a little longer, and each part must be fairly straight.
+     * Finding the corner this way, rather than by splitting at sharp turns, keeps a rounded bottom, a curved or
+     * steep upstroke, finger jitter and a little flick at either end from breaking the read. Null if not a tick.
+     */
+    private fun tick(stroke: List<GesturePoint>): Double? {
+        val points = resample(stroke)
+        val corner = points.indices.maxBy { points[it].y }
+        if (corner == 0 || corner == points.lastIndex) return null
+        // Each arm ends at its point farthest from the corner, so a short flick past it is left out.
+        val first = (0 until corner).maxBy { distance(points[it], points[corner]) }
+        val last = (corner + 1..points.lastIndex).maxBy { distance(points[it], points[corner]) }
+        if (first + points.lastIndex - last > points.size * TICK_FLICK) return null
+        val down = Segment(points[first], points[corner], points.subList(first, corner + 1))
+        val up = Segment(points[corner], points[last], points.subList(corner, last + 1))
+        if (down.straightness < TICK_STRAIGHTNESS || up.straightness < TICK_STRAIGHTNESS) return null
+        if (down.dy <= 0 || up.dy >= 0 || up.dx <= 0) return null
+        val downAngle = Math.toDegrees(atan2(down.dy, down.dx))
+        val upAngle = Math.toDegrees(atan2(-up.dy, up.dx))
+        if (downAngle !in TICK_DOWN || upAngle !in TICK_UP) return null
+        val downChord = hypot(down.dx, down.dy)
+        val upChord = hypot(up.dx, up.dy)
+        if (upChord < downChord * TICK_RATIO || downChord < upChord * TICK_MIN_HOOK) return null
+        return confidence((down.straightness + up.straightness) / 2)
     }
 
     /** Two long mirror-slanted lines that cross, alone or joined by one shorter connector, or null. */
@@ -169,8 +185,14 @@ class GestureRecognizer(private val threshold: Double = DEFAULT_THRESHOLD) {
         private const val MIN_STRAIGHTNESS = 0.85
         private const val SHARP_TURN = 45.0
         private const val SLIVER = 0.1
-        private const val TICK_RATIO = 1.2
+        private const val TICK_RATIO = 1.1
         private const val TICK_MIN_HOOK = 0.2
+        private const val TICK_STRAIGHTNESS = 0.8
+        // At most this share of the resampled path may trail past the arms' far ends as landing or lifting flicks.
+        private const val TICK_FLICK = 0.2
+        // Degrees from the rightward horizontal: the downstroke may lean slightly left of vertical; the upstroke rises right.
+        private val TICK_DOWN = 15.0..110.0
+        private val TICK_UP = 10.0..85.0
         private const val MIRROR_TOLERANCE = 25.0
         private val SLANT = 15.0..75.0
         private val CROSSING = 0.15..0.85
@@ -211,6 +233,8 @@ class GestureRecognizer(private val threshold: Double = DEFAULT_THRESHOLD) {
         /** Direction of the line from [a] to [b] in degrees, mod 180, in 0 until 180. */
         private fun lineAngle(a: GesturePoint, b: GesturePoint): Double =
             (Math.toDegrees(atan2(b.y - a.y, b.x - a.x)) + 360.0) % 180.0
+
+        private fun distance(a: GesturePoint, b: GesturePoint): Double = hypot(b.x - a.x, b.y - a.y)
 
         private fun angleGap(a: Double, b: Double): Double = abs(a - b).let { min(it, 180.0 - it) }
 

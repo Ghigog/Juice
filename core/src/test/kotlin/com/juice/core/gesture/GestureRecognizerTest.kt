@@ -151,6 +151,32 @@ class GestureRecognizerTest {
     }
 
     @Test
+    fun fingerDrawnTicksAreRecognised() {
+        // Before ticks were read from their lowest point, fewer than half of these passed.
+        val ticks = FingerTicks.generate(count = 300, seed = 7)
+        val read = ticks.count { recogniser.recognise(it) is GestureResult.Checkmark }
+        assertEquals(true, read >= ticks.size * 0.97, "$read of ${ticks.size} finger ticks read")
+    }
+
+    @Test
+    fun roundedSteepAndFlickedTicksAreTicks() {
+        val rounded = path(0.0, 0.0, 20.0, 30.0, 30.0, 42.0, 38.0, 46.0, 46.0, 44.0, 56.0, 34.0, 120.0, -50.0)
+        val steepUp = path(0.0, 0.0, 15.0, 40.0, 25.0, -60.0)
+        val nearVerticalDown = path(0.0, 0.0, 2.0, 30.0, 4.0, 50.0, 60.0, -30.0)
+        val flickedEnds = path(-4.0, 3.0, 0.0, 0.0, 30.0, 40.0, 100.0, -50.0, 96.0, -42.0)
+        val bowedUp = path(0.0, 0.0, 30.0, 40.0, 55.0, 15.0, 75.0, -12.0, 90.0, -32.0, 100.0, -50.0)
+        listOf(rounded, steepUp, nearVerticalDown, flickedEnds, bowedUp).forEach {
+            assertIs<GestureResult.Checkmark>(recogniser.recognise(it))
+        }
+    }
+
+    @Test
+    fun aTickDrawnBackwardsOrUpsideDownIsNotATick() {
+        assertRead(GestureResult.NotRecognised, listOf(tick(1.0).map { GesturePoint(-it.x, it.y) }))
+        assertRead(GestureResult.NotRecognised, listOf(tick(1.0).map { GesturePoint(it.x, -it.y) }))
+    }
+
+    @Test
     fun aLoneUpRightLineIsNotATick() {
         assertRead(GestureResult.NotRecognised, listOf(line(GesturePoint(0.0, 100.0), GesturePoint(100.0, 0.0))))
         assertRead(GestureResult.NotRecognised, listOf(line(GesturePoint(0.0, 30.0), GesturePoint(30.0, 0.0))))
