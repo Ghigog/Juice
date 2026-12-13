@@ -634,23 +634,52 @@ class OverlayShellStateTest {
     }
 
     @Test
-    fun noCreatorCardBelowLevelTenAndOneAtTenThatDoesNotDuplicate() = runBlocking {
+    fun noCreatorCardUntilEveryBuiltInCoachIsUnlockedAndOneThenThatDoesNotDuplicate() = runBlocking {
         val (state, characters) = creatorState { "{}" }
-        characters.createCreatorCardIfDue(9)
+        // Level 10 unlocks Nora, but Professor Snooze is still locked until 15.
+        characters.createCreatorCardIfDue(10)
+        characters.createCreatorCardIfDue(14)
         state.observe()
         assertEquals(emptyList(), state.items)
 
-        characters.createCreatorCardIfDue(10)
-        characters.createCreatorCardIfDue(11)
+        characters.createCreatorCardIfDue(15)
+        characters.createCreatorCardIfDue(16)
         state.observe()
 
         assertEquals(listOf(CREATOR_CARD_ID), state.items.map { it.id })
     }
 
     @Test
+    fun anUnusedCreatorCardHandedOutEarlyIsTakenBackUntilEveryBuiltInIsUnlocked() = runBlocking {
+        val (state, characters) = creatorState { "{}" }
+        // An older build added the card at level 10.
+        repository.save(Item(CREATOR_CARD_ID, ItemType.Task, "Summon a new coach"))
+
+        characters.createCreatorCardIfDue(10)
+        state.observe()
+        assertEquals(emptyList(), state.items)
+        assertNull(repository.get(CREATOR_CARD_ID))
+
+        characters.createCreatorCardIfDue(Characters.CREATOR_UNLOCK_LEVEL)
+        state.observe()
+        assertEquals(listOf(CREATOR_CARD_ID), state.items.map { it.id })
+    }
+
+    @Test
+    fun aUsedCreatorCardIsNotTouchedBelowTheUnlockLevel() = runBlocking {
+        val (_, characters) = creatorState { "{}" }
+        repository.save(Item(CREATOR_CARD_ID, ItemType.Task, "Summon a new coach"))
+        characters.consumeCreatorCard()
+
+        characters.createCreatorCardIfDue(10)
+
+        assertEquals(ItemStatus.Archived, repository.get(CREATOR_CARD_ID)?.status)
+    }
+
+    @Test
     fun confirmingAHobbyAddsTheNewCharactersMeetCard() = runBlocking {
         val (state, characters) = creatorState { "{}" }
-        characters.createCreatorCardIfDue(10)
+        characters.createCreatorCardIfDue(Characters.CREATOR_UNLOCK_LEVEL)
         state.observe()
 
         state.complete(state.items.single())
@@ -661,14 +690,14 @@ class OverlayShellStateTest {
         assertEquals(listOf("meet-${created.id}"), state.items.map { it.id })
         assertNull(state.creator)
         // The creator card is used up and does not come back.
-        characters.createCreatorCardIfDue(10)
+        characters.createCreatorCardIfDue(Characters.CREATOR_UNLOCK_LEVEL)
         assertEquals(ItemStatus.Archived, repository.get(CREATOR_CARD_ID)?.status)
     }
 
     @Test
     fun aFullShelfOfCoachesFlagsTheLimitAndAddsNoCard() = runBlocking {
         val (state, characters) = creatorState { """{"name":"Pipe Pete","personality":"Gruff but kind.","personaPrompt":"You are Pete."}""" }
-        characters.createCreatorCardIfDue(10)
+        characters.createCreatorCardIfDue(Characters.CREATOR_UNLOCK_LEVEL)
         state.observe()
         state.complete(state.items.single())
         repeat(5) { characters.createCharacter("h$it") }
@@ -682,7 +711,7 @@ class OverlayShellStateTest {
     @Test
     fun aFailedGenerationShowsTheErrorAndAddsNoCard() = runBlocking {
         val (state, characters) = creatorState { throw IOException("offline") }
-        characters.createCreatorCardIfDue(10)
+        characters.createCreatorCardIfDue(Characters.CREATOR_UNLOCK_LEVEL)
         state.observe()
         state.complete(state.items.single())
 

@@ -22,8 +22,6 @@ data class Character(
 }
 
 object Characters {
-    /** Player level at which the character creator opens. */
-    const val CREATOR_UNLOCK_LEVEL = 10
     const val MAX_CREATED_CHARACTERS = 5
     const val CREATED_UNLOCK_LEVEL = 0
     const val CREATED_CHECK_IN_INTERVAL_DAYS = 14
@@ -64,6 +62,9 @@ object Characters {
     )
 
     val all: List<Character> = listOf(Jim, Nutritionist, SleepScientist)
+
+    /** Player level at which the character creator opens: once every built-in coach is unlocked. */
+    val CREATOR_UNLOCK_LEVEL: Int = all.maxOf { it.unlockLevel }
 
     fun byId(id: String): Character? = all.firstOrNull { it.id == id }
 }
