@@ -472,9 +472,7 @@ internal fun CentreCard(
                             onChange = state::changeTitleEdit,
                             fontSize = titleSize,
                             modifier = titleModifier.onGloballyPositioned { titleBounds = it.boundsInRoot().translate(-cardOrigin) },
-                        ) {
-                            state.commitTitleEdit()
-                        }
+                        )
                     } else {
                         BasicText(
                             titleText(titleLine, chips.filter { it.end <= titleLine.length }),
@@ -580,7 +578,17 @@ internal fun CentreCard(
                     )
                 }
                 val bodyWeight = if (listBodyLines(item).isEmpty()) 0.001f else 1f
-                if (wide) {
+                if (editing) {
+                    // Editing gives the whole card to the text: no type pill, list, meta or buttons, just a Done pill to save.
+                    Column(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 18.dp)) {
+                        title(Modifier.weight(1f))
+                        Spacer(Modifier.height(12.dp))
+                        PillButton(
+                            stringResource(R.string.overlay_done), hud.accent, JuiceColors.Ink,
+                            Modifier.align(Alignment.End).width(96.dp).testTag(TAG_TITLE_DONE),
+                        ) { state.commitTitleEdit() }
+                    }
+                } else if (wide) {
                     Row(
                         Modifier.fillMaxSize().padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -588,9 +596,9 @@ internal fun CentreCard(
                         Column(Modifier.weight(1f).fillMaxHeight()) {
                             header()
                             Spacer(Modifier.height(10.dp))
-                            title(Modifier.weight(1f, fill = editing))
+                            title(Modifier.weight(1f, fill = false))
                             Spacer(Modifier.height(6.dp))
-                            if (!editing) body(Modifier.weight(bodyWeight))
+                            body(Modifier.weight(bodyWeight))
                         }
                         Column(Modifier.width(WIDE_CARD_SIDE).fillMaxHeight(), verticalArrangement = Arrangement.Bottom) {
                             footer()
@@ -600,9 +608,9 @@ internal fun CentreCard(
                     Column(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 18.dp)) {
                         header()
                         Spacer(Modifier.height(24.dp))
-                        title(Modifier.weight(1f, fill = editing))
+                        title(Modifier.weight(1f, fill = false))
                         Spacer(Modifier.height(12.dp))
-                        if (!editing) body(Modifier.weight(bodyWeight))
+                        body(Modifier.weight(bodyWeight))
                         footer()
                     }
                 }
@@ -621,6 +629,9 @@ internal fun CentreCard(
         }
     }
 }
+
+/** The pill that saves the title being edited. */
+internal const val TAG_TITLE_DONE = "title_done"
 
 /** The visible type pill inside its 44 dp touch target. */
 internal const val TAG_TYPE_PILL_VISIBLE = "type_pill_visible"
