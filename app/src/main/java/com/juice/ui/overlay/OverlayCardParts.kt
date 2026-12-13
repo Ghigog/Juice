@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
@@ -170,7 +169,7 @@ internal fun ParsingChip(onDeviceOnly: Boolean) {
 }
 
 @Composable
-internal fun TitleField(title: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, fontSize: TextUnit = JuiceType.Title, onDone: () -> Unit) {
+internal fun TitleField(title: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, fontSize: TextUnit = JuiceType.Title) {
     var text by remember(title) { mutableStateOf(title) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -180,8 +179,8 @@ internal fun TitleField(title: String, onChange: (String) -> Unit, modifier: Mod
         singleLine = false,
         textStyle = TextStyle(fontFamily = SpaceGrotesk, fontSize = if (fontSize.value < JuiceType.CardTitleMin.value) JuiceType.CardTitleMin else fontSize, lineHeight = JuiceType.TitleLineRatio, lineHeightStyle = TitleLineHeightStyle, fontWeight = FontWeight.Medium, color = Color.White),
         cursorBrush = SolidColor(Color.White),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        // Enter adds a new line; the Done pill under the field (or a tap outside the card) saves.
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
         modifier = modifier
             .fillMaxWidth()
             .clip(JuiceShapes.Field)

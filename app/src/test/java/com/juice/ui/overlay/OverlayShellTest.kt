@@ -27,7 +27,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.assertCountEquals
@@ -670,10 +669,33 @@ class OverlayShellTest {
         idle()
         compose.onNodeWithTag(TAG_TITLE_FIELD).performTextClearance()
         compose.onNodeWithTag(TAG_TITLE_FIELD).performTextInput("Call Sam")
-        compose.onNodeWithTag(TAG_TITLE_FIELD).performImeAction()
+        compose.onNodeWithTag(TAG_TITLE_DONE).performClick()
         idle()
         compose.onAllNodesWithText("Call Sam").onFirst().assertIsDisplayed()
         assertEquals("Call Sam", runBlocking { repository.get("a")?.title })
+    }
+
+    @Test
+    fun editingTheTitleKeepsEnterForNewLinesAndHidesTheOtherDetails() {
+        val item = Item("a", ItemType.Note, "regulars fb:", createdAt = Instant.parse("2026-01-01T00:00:00Z"))
+        runBlocking { repository.save(item) }
+        show(item)
+        compose.onNodeWithTag(TAG_TYPE_PILL).assertExists()
+        compose.onAllNodesWithTag(TAG_TITLE_DONE).assertCountEquals(0)
+        compose.onAllNodesWithText("regulars fb:").onLast().performTouchInput { click() }
+        idle()
+        val ime = compose.onNodeWithTag(TAG_TITLE_FIELD).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ImeAction)
+        assertEquals(androidx.compose.ui.text.input.ImeAction.Default, ime)
+        compose.onAllNodesWithTag(TAG_TYPE_PILL).assertCountEquals(0)
+        compose.onAllNodesWithTag(TAG_CREATED_STAMP).assertCountEquals(0)
+        compose.onAllNodesWithText("No deadline. Notes are quick catches.").assertCountEquals(0)
+        compose.onNodeWithTag(TAG_TITLE_FIELD).performTextClearance()
+        compose.onNodeWithTag(TAG_TITLE_FIELD).performTextInput("regulars fb:\nmilk\neggs")
+        compose.onNodeWithTag(TAG_TITLE_DONE).performClick()
+        idle()
+        compose.onAllNodesWithTag(TAG_TITLE_FIELD).assertCountEquals(0)
+        compose.onNodeWithTag(TAG_TYPE_PILL).assertExists()
+        assertEquals("regulars fb:\nmilk\neggs", runBlocking { repository.get("a")?.title })
     }
 
     private fun cardTitle() = compose.onNodeWithTag(TAG_CARD_TITLE)
@@ -812,7 +834,7 @@ class OverlayShellTest {
         idle()
         compose.onNodeWithTag(TAG_TITLE_FIELD).performTextClearance()
         compose.onNodeWithTag(TAG_TITLE_FIELD).performTextInput("Take out the trash every Tuesday, Thursday and Sunday at 7pm")
-        compose.onNodeWithTag(TAG_TITLE_FIELD).performImeAction()
+        compose.onNodeWithTag(TAG_TITLE_DONE).performClick()
         idle()
         val saved = runBlocking { repository.get("bins")!! }
         assertEquals(java.time.LocalTime.of(19, 0), saved.cadence?.time)
@@ -852,7 +874,7 @@ class OverlayShellTest {
         idle()
         compose.onNodeWithTag(TAG_TITLE_FIELD).performTextClearance()
         compose.onNodeWithTag(TAG_TITLE_FIELD).performTextInput("Call Sam")
-        compose.onNodeWithTag(TAG_TITLE_FIELD).performImeAction()
+        compose.onNodeWithTag(TAG_TITLE_DONE).performClick()
         idle()
         compose.onAllNodesWithText("Call Sam").onFirst().assertIsDisplayed()
         assertEquals("Call Sam", runBlocking { repository.get("a")?.title })
@@ -867,7 +889,7 @@ class OverlayShellTest {
         compose.onAllNodesWithText("cal sam").onLast().performTouchInput { click() }
         idle()
         compose.onAllNodesWithTag(TAG_CAPTURE_FIELD).assertCountEquals(0)
-        compose.onNodeWithTag(TAG_TITLE_FIELD).performImeAction()
+        compose.onNodeWithTag(TAG_TITLE_DONE).performClick()
         idle()
         compose.onNodeWithTag(TAG_CAPTURE_FIELD).assertExists()
     }
@@ -884,7 +906,7 @@ class OverlayShellTest {
         assertEquals(0f, carouselWidth())
         compose.onNodeWithTag(TAG_TITLE_FIELD).performTextClearance()
         compose.onNodeWithTag(TAG_TITLE_FIELD).performTextInput("Call Sam")
-        compose.onNodeWithTag(TAG_TITLE_FIELD).performImeAction()
+        compose.onNodeWithTag(TAG_TITLE_DONE).performClick()
         idle()
         assertTrue(carouselWidth() > 0f)
         compose.onNodeWithTag(TAG_CENTRE_CARD).assertIsDisplayed()
