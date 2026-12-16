@@ -84,8 +84,42 @@ def gesture(strokes, step_ms=16, pause_between=0.12):
         time.sleep(pause_between)
 
 
-def type_text(s):
-    sh("input", "text", s.replace(" ", "%s").replace("'", "\\'"))
+def type_text(s, gap=0.12):
+    """Types a word at a time; one long `input text` drops letters in Compose fields."""
+    for i, word in enumerate(s.split(" ")):
+        if i:
+            key(62)
+            time.sleep(gap)
+        for chunk in [word[j:j + 3] for j in range(0, len(word), 3)]:
+            sh("input", "text", chunk)
+            time.sleep(gap)
+
+
+def accel(x, y, z=0.0):
+    adb("emu", "sensor", "set", "acceleration", f"{x:.2f}:{y:.2f}:{z:.2f}")
+
+
+def tilt(seconds, frames):
+    """Eases the phone through [(x, y), ...] gravity keyframes over [seconds], so the juice sloshes."""
+    import math
+    n = int(seconds * 20)
+    for i in range(n + 1):
+        t = i / n * (len(frames) - 1)
+        k = min(int(t), len(frames) - 2)
+        f = (1 - math.cos((t - k) * math.pi)) / 2
+        (ax, ay), (bx, by) = frames[k], frames[k + 1]
+        accel(ax + (bx - ax) * f, ay + (by - ay) * f, 2.0)
+        time.sleep(seconds / n)
+
+
+def shake(seconds, strength=30.0):
+    end = time.time() + seconds
+    s = 1
+    while time.time() < end:
+        accel(s * strength, 9.8, 0)
+        s = -s
+        time.sleep(0.05)
+    accel(0, 9.8, 0)
 
 
 def key(code):

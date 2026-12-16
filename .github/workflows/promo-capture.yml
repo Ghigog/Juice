@@ -27,6 +27,13 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
+      # Promo build only: point Groq at the stand-in server on the runner (fake_groq.py) and allow plain HTTP to it.
+      - name: Point Groq at the stand-in server
+        run: |
+          sed -i 's#https://api.groq.com/openai/v1#http://10.0.2.2:8765/openai/v1#' app/src/main/java/com/juice/groq/GroqTransport.kt app/src/main/java/com/juice/coach/CoachClient.kt
+          sed -i 's#<application#<application android:usesCleartextTraffic="true"#' app/src/main/AndroidManifest.xml
+          grep -rn "10.0.2.2\|api.groq.com" app/src/main --include=*.kt
+
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug
 
@@ -44,6 +51,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: false
+          ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash tools/promo/run.sh
 
