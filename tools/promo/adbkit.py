@@ -139,3 +139,36 @@ class Recorder:
         time.sleep(1.5)
         adb("pull", f"/sdcard/{self.name}.mp4", f"{OUT}/{self.name}.mp4")
         print("recorded", self.name, flush=True)
+
+
+W, H = 1080, 2400
+HANDLE = (540, 180)
+CAPTURE = (484, 2222)
+
+
+def open_overlay():
+    gesture([[HANDLE, (HANDLE[0], HANDLE[1] + 200), (HANDLE[0], HANDLE[1] + 420)]])
+
+
+def card_box():
+    return 420, 1000, 1000, 1640  # the centre card's drawing area, clear of the title and buttons
+
+
+def tick():
+    x1, y1, x2, y2 = card_box(); cw, ch = x2 - x1, y2 - y1
+    gesture([[(x1 + int(cw * .22), y1 + int(ch * .50)), (x1 + int(cw * .32), y1 + int(ch * .62)),
+              (x1 + int(cw * .42), y1 + int(ch * .74)), (x1 + int(cw * .60), y1 + int(ch * .48)),
+              (x1 + int(cw * .80), y1 + int(ch * .22))]])
+
+
+def cross():
+    x1, y1, x2, y2 = card_box(); cw, ch = x2 - x1, y2 - y1
+    gesture([[(x1 + int(cw * .25), y1 + int(ch * .25)), (x1 + int(cw * .75), y1 + int(ch * .78))],
+             [(x1 + int(cw * .75), y1 + int(ch * .25)), (x1 + int(cw * .25), y1 + int(ch * .78))]], pause_between=0.08)
+
+
+def centre_title(xml):
+    for t, d, x, y, b, n in nodes(xml):
+        if b[0] > 380 and 650 < y < 1000 and t:
+            return t
+    return ""
