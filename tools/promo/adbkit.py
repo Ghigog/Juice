@@ -186,9 +186,11 @@ def ensure_open(tries=4):
     """Swipes the slice handle until the overlay is up (the service can take a moment to place it)."""
     for _ in range(tries):
         open_overlay()
-        time.sleep(4)
-        if overlay_up():
-            return True
+        end = time.time() + 18  # the swap from handle to overlay is slow on a software-rendered emulator
+        while time.time() < end:
+            time.sleep(1.5)
+            if overlay_up():
+                return True
         print("overlay not open, retrying", flush=True)
         key(3)
         time.sleep(3)
