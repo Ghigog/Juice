@@ -3,48 +3,15 @@ tapped Save (946, 1270)
 shot s02_key
 tapped On-device only (195, 1094)
 shot s02b_cloud
-tapped Electric Citrus (213, 1360)
+tapped Electric Citrus (213, 1595)
 shot s03_flavour
 add button pixel (255, 255, 255)
 add button pixel (93, 93, 107)
 add button pixel (11, 26, 34)
-add button pixel (11, 26, 34)
-add button pixel (11, 26, 34)
-add button pixel (11, 26, 34)
-add button pixel (11, 26, 34)
-overlay not open, retrying
-add button pixel (93, 93, 107)
-add button pixel (255, 255, 255)
-add button pixel (255, 255, 255)
-add button pixel (255, 255, 255)
-add button pixel (255, 255, 255)
-add button pixel (255, 255, 255)
-add button pixel (255, 255, 255)
-add button pixel (255, 255, 255)
-add button pixel (255, 255, 255)
-add button pixel (255, 255, 255)
-overlay not open, retrying
-add button pixel (255, 255, 255)
-add button pixel (11, 26, 34)
-add button pixel (11, 26, 34)
-add button pixel (11, 26, 34)
-add button pixel (11, 26, 34)
-overlay not open, retrying
-add button pixel (93, 93, 107)
-add button pixel (255, 255, 255)
-add button pixel (255, 255, 255)
-add button pixel (255, 255, 255)
-add button pixel (255, 255, 255)
-add button pixel (255, 255, 255)
-add button pixel (255, 255, 255)
-add button pixel (255, 255, 255)
-add button pixel (255, 255, 255)
-add button pixel (255, 255, 255)
-overlay not open, retrying
 shot c03_meet
 shot c04_chat
-NOT FOUND Message the coach
-NOT FOUND Send
+tapped Message the coach (287, 2222)
+tapped Send (969, 1401)
 shot c05_sent
 shot c06_reply
 recorded coach
