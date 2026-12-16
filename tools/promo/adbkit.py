@@ -1,0 +1,107 @@
+"""Small adb helpers for driving the Juice app on an emulator for promo capture."""
+import os, re, subprocess, time, xml.etree.ElementTree as ET
+
+OUT = os.environ.get("PROMO_OUT", "promo-out")
+os.makedirs(OUT, exist_ok=True)
+
+
+def sh(*args, check=False):
+    r = subprocess.run(["adb", "shell", *args], capture_output=True, text=True)
+    if check and r.returncode:
+        raise RuntimeError(r.stderr)
+    return r.stdout
+
+
+def adb(*args):
+    return subprocess.run(["adb", *args], capture_output=True, text=True).stdout
+
+
+def shot(name):
+    with open(f"{OUT}/{name}.png", "wb") as f:
+        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+    print("shot", name, flush=True)
+
+
+def dump(name=None):
+    sh("uiautomator", "dump", "/sdcard/ui.xml")
+    xml = sh("cat", "/sdcard/ui.xml")
+    if name:
+        with open(f"{OUT}/{name}.xml", "w") as f:
+            f.write(xml)
+    return xml
+
+
+def nodes(xml):
+    try:
+        root = ET.fromstring(xml[xml.index("<"):])
+    except Exception:
+        return []
+    out = []
+    for n in root.iter("node"):
+        b = re.findall(r"\d+", n.get("bounds", ""))
+        if len(b) == 4:
+            x1, y1, x2, y2 = map(int, b)
+            out.append((n.get("text", ""), n.get("content-desc", ""), (x1 + x2) // 2, (y1 + y2) // 2, (x1, y1, x2, y2), n))
+    return out
+
+
+def find(text, xml=None, exact=False):
+    xml = xml or dump()
+    for t, d, x, y, b, n in nodes(xml):
+        for s in (t, d):
+            if (s == text) if exact else (text.lower() in s.lower()):
+                return x, y, b
+    return None
+
+
+def tap(x, y):
+    sh("input", "tap", str(x), str(y))
+
+
+def tap_text(text, wait=5.0, exact=False):
+    end = time.time() + wait
+    while time.time() < end:
+        f = find(text, exact=exact)
+        if f:
+            tap(f[0], f[1])
+            print("tapped", text, f[:2], flush=True)
+            return True
+        time.sleep(0.5)
+    print("NOT FOUND", text, flush=True)
+    return False
+
+
+def gesture(strokes, step_ms=16, pause_between=0.12):
+    """Draws finger strokes: each stroke is a list of (x, y) points, interpolated so it moves like a finger."""
+    for pts in strokes:
+        cmds = [f"input motionevent DOWN {pts[0][0]} {pts[0][1]}"]
+        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+            n = max(4, int(((bx - ax) ** 2 + (by - ay) ** 2) ** 0.5 / 25))
+            for i in range(1, n + 1):
+                cmds.append(f"input motionevent MOVE {int(ax + (bx - ax) * i / n)} {int(ay + (by - ay) * i / n)}")
+        cmds.append(f"input motionevent UP {pts[-1][0]} {pts[-1][1]}")
+        sh(" ; ".join(cmds))
+        time.sleep(pause_between)
+
+
+def type_text(s):
+    sh("input", "text", s.replace(" ", "%s").replace("'", "\\'"))
+
+
+def key(code):
+    sh("input", "keyevent", str(code))
+
+
+class Recorder:
+    """screenrecord caps each file at 180 s, so record in short named segments."""
+
+    def __init__(self, name, limit=170):
+        self.name = name
+        self.p = subprocess.Popen(["adb", "shell", "screenrecord", "--bit-rate", "12000000", "--time-limit", str(limit), f"/sdcard/{name}.mp4"])
+
+    def stop(self):
+        sh("pkill", "-INT", "screenrecord")
+        self.p.wait(timeout=30)
+        time.sleep(1.5)
+        adb("pull", f"/sdcard/{self.name}.mp4", f"{OUT}/{self.name}.mp4")
+        print("recorded", self.name, flush=True)
