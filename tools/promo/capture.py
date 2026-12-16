@@ -29,7 +29,7 @@ def cross():
 
 
 def add_note(text, first):
-    if first:
+    if not tap_text("Enter new note", wait=2):
         tap(*CAPTURE)
     time.sleep(0.8)
     type_text(text)
@@ -115,7 +115,8 @@ tick()
 time.sleep(4)
 shot("b03_chat"); dump("b03_chat")
 time.sleep(4)
-if tap_text("Message the coach", wait=3):
+shot("b03b_chat"); dump("b03b_chat")
+if tap_text("Message the coach", wait=3) or tap_text("Message", wait=2):
     time.sleep(0.8)
     type_text("I want to run three times a week")
     time.sleep(0.6)
