@@ -205,6 +205,7 @@ def setup_settings(cloud=False):
     while not paste and time.time() < end:
         paste = find("Paste", exact=True)
         time.sleep(0.5)
+    paste = paste or (755, 1270, None)
     if paste:
         tap(paste[0] - 450, paste[1])
         time.sleep(1.5)

@@ -6,6 +6,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell appops set com.juice SYSTEM_ALERT_WINDOW allow
 adb shell pm grant com.juice android.permission.POST_NOTIFICATIONS
 adb shell dumpsys deviceidle whitelist +com.juice
+# A busy software-rendered emulator makes the launcher ANR; keep those dialogs off the footage.
+adb shell settings put global hide_error_dialogs 1
 now=$(($(adb shell date +%s | tr -d '\r') * 1000))
 cat > /tmp/economy.xml <<XML
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
