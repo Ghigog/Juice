@@ -4,6 +4,7 @@ from adbkit import *
 
 
 accel(0, 9.8, 0)
+time.sleep(25)  # let the launcher settle after boot
 setup_settings(cloud=True)
 
 rec = Recorder("coach")

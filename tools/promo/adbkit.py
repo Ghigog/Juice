@@ -61,7 +61,15 @@ def tap(x, y):
 def tap_text(text, wait=5.0, exact=False):
     end = time.time() + wait
     while time.time() < end:
-        f = find(text, exact=exact)
+        xml = dump()
+        if "isn't responding" in xml:  # a slow emulator's ANR dialog: let the app keep going
+            w = find("Wait", xml, exact=True)
+            if w:
+                tap(w[0], w[1])
+                print("dismissed ANR", flush=True)
+                time.sleep(1)
+                continue
+        f = find(text, xml, exact=exact)
         if f:
             tap(f[0], f[1])
             print("tapped", text, f[:2], flush=True)
