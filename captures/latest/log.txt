@@ -3,14 +3,42 @@ tapped Save (946, 1270)
 shot s02_key
 tapped On-device only (195, 1094)
 shot s02b_cloud
-tapped Electric Citrus (213, 1561)
+tapped Electric Citrus (213, 1360)
 shot s03_flavour
-add button pixel (93, 93, 107)
-overlay not open, retrying
 add button pixel (255, 255, 255)
-overlay not open, retrying
+add button pixel (93, 93, 107)
+add button pixel (11, 26, 34)
+add button pixel (11, 26, 34)
+add button pixel (11, 26, 34)
+add button pixel (11, 26, 34)
 add button pixel (11, 26, 34)
 overlay not open, retrying
+add button pixel (93, 93, 107)
+add button pixel (255, 255, 255)
+add button pixel (255, 255, 255)
+add button pixel (255, 255, 255)
+add button pixel (255, 255, 255)
+add button pixel (255, 255, 255)
+add button pixel (255, 255, 255)
+add button pixel (255, 255, 255)
+add button pixel (255, 255, 255)
+add button pixel (255, 255, 255)
+overlay not open, retrying
+add button pixel (255, 255, 255)
+add button pixel (11, 26, 34)
+add button pixel (11, 26, 34)
+add button pixel (11, 26, 34)
+add button pixel (11, 26, 34)
+overlay not open, retrying
+add button pixel (93, 93, 107)
+add button pixel (255, 255, 255)
+add button pixel (255, 255, 255)
+add button pixel (255, 255, 255)
+add button pixel (255, 255, 255)
+add button pixel (255, 255, 255)
+add button pixel (255, 255, 255)
+add button pixel (255, 255, 255)
+add button pixel (255, 255, 255)
 add button pixel (255, 255, 255)
 overlay not open, retrying
 shot c03_meet
