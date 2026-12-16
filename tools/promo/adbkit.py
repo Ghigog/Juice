@@ -97,7 +97,7 @@ class Recorder:
 
     def __init__(self, name, limit=170):
         self.name = name
-        self.p = subprocess.Popen(["adb", "shell", "screenrecord", "--bit-rate", "12000000", "--time-limit", str(limit), f"/sdcard/{name}.mp4"])
+        self.p = subprocess.Popen(["adb", "shell", "screenrecord", "--bit-rate", "8000000", "--time-limit", str(limit), f"/sdcard/{name}.mp4"])
 
     def stop(self):
         sh("pkill", "-INT", "screenrecord")
