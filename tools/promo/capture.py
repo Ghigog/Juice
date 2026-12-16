@@ -12,7 +12,7 @@ def open_overlay():
 
 
 def card_box():
-    return 140, 820, 940, 1640  # the centre card's drawing area, clear of the title and buttons
+    return 420, 1000, 1000, 1640  # the centre card's drawing area, clear of the title and buttons
 
 
 def tick():
@@ -55,6 +55,15 @@ if tap_text("Groq key", wait=3):
     tap_text("Save", wait=3, exact=True)
     time.sleep(3)
 shot("s02_key"); dump("s02_key")
+# Electric Citrus, the orange flavour that matches the logo.
+for _ in range(4):
+    if find("Electric Citrus"):
+        break
+    sh("input", "swipe", "540", "1900", "540", "700", "400")
+    time.sleep(1)
+tap_text("Electric Citrus", wait=3)
+time.sleep(1.5)
+shot("s02b_flavour"); dump("s02b_flavour")
 key(3)
 time.sleep(3)
 
@@ -70,8 +79,7 @@ for i, note in enumerate(["Call mum about Sunday", "Book dentist appointment", "
     add_note(note, i == 0)
     shot(f"a03_note{i}")
 dump("a04_after_notes")
-key(4)  # hide the keyboard if it is still up
-time.sleep(1.5)
+time.sleep(1.0)
 shot("a05_cards"); dump("a05_cards")
 time.sleep(1)
 tick(); time.sleep(0.5); shot("a06_tick"); time.sleep(2.2)
@@ -102,14 +110,28 @@ open_overlay()
 time.sleep(2.5)
 shot("b01_open"); dump("b01_open")
 found = False
-for i in range(8):
-    if find("Meet ", dump()):
+
+
+def centre_title(xml):
+    for t, d, x, y, b, n in nodes(xml):
+        if b[0] > 380 and 650 < y < 1000 and t:
+            return t
+    return ""
+
+
+for i in range(10):
+    xml = dump()
+    title = centre_title(xml)
+    print("centre card:", title, flush=True)
+    if "Meet Coach" in title:
         found = True
         break
-    gesture([[(900, 1200), (600, 1210), (200, 1220)]])
-    time.sleep(1.2)
-shot("b02_meet"); dump("b02_meet")
-print("meet card found", found, flush=True)
+    rail = [(x, y) for t, d, x, y, b, n in nodes(xml) if "Meet Coach" in t and b[2] < 380]
+    if rail:
+        tap(*rail[0])
+    else:
+        sh("input", "swipe", "190", "1800", "190", "1200", "500")
+    time.sleep(1.5)
 time.sleep(1)
 tick()
 time.sleep(4)
