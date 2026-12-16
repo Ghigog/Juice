@@ -245,4 +245,5 @@ def overlay_up():
     """The overlay's Add button (accent orange) sits bottom right; uiautomator can't read the screen while the juice moves."""
     r, g, b = pixel(969, 2222)
     print("add button pixel", (r, g, b), flush=True)
-    return r > 180 and 60 < g < 200 and b < 110
+    # Home shows the white search bar there; the open overlay shows its dark ground or the orange Add button.
+    return max(r, g, b) < 70 or (r > 180 and 60 < g < 200 and b < 110)
