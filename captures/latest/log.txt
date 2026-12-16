@@ -1,24 +1,34 @@
 tapped Got it (540, 1436)
-tapped Groq key (278, 1139)
-tapped Save (946, 1270)
-shot c01_key
-tapped On-device only (195, 1094)
-shot c02_cloud
-centre card: 
-centre card: 
-centre card: Chrome
-centre card: Chrome
-centre card: Chrome
-centre card: Chrome
-centre card: Chrome
-centre card: Chrome
-centre card: Chrome
-centre card: Chrome
+NOT FOUND Groq key
+shot s02_key
+tapped Electric Citrus (213, 1592)
+shot s03_flavour
+shot a02_tilt
+tapped Enter new note (484, 2222)
+tapped Add (969, 1401)
+shot a03_note0
+tapped Enter new note (484, 2222)
+tapped Add (969, 1401)
+shot a03_note1
+tapped Enter new note (484, 2222)
+tapped Add (969, 1401)
+shot a03_note2
+tapped Enter new note (484, 2222)
+tapped Add (969, 1401)
+shot a03_note3
+recorded open
+shot a06_tick
+shot a07_tick2
+shot a08_cross
+shot a10_shake
+recorded ticks
+tapped On-device only (195, 225)
+shot s04_cloud
+centre card: Book dentist appointment
+centre card: Meet Coach Humble Jumble Jim
 shot c03_meet
 shot c04_chat
 NOT FOUND Message the coach
-tapped Message (902, 1512)
-NOT FOUND Send
 shot c05_sent
 shot c06_reply
 recorded coach
