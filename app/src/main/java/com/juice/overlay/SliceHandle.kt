@@ -23,7 +23,6 @@ import com.juice.ui.overlay.SpinMomentum
 import com.juice.ui.overlay.spinForPull
 import com.juice.ui.logo.SliceLogoPainter
 import com.juice.ui.logo.SliceStyle
-import androidx.core.graphics.withRotation
 import androidx.core.graphics.withScale
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -522,10 +521,7 @@ internal class SliceHandleView(
 
     override fun onDraw(canvas: Canvas) {
         if (handedOff) return
-        canvas.save()
-        canvas.rotate(rotation(), width / 2f, height / 2f)
-        painter.draw(canvas, width / 2f, height / 2f, logo, style, slices, active = 0)
-        canvas.restore()
+        painter.draw(canvas, width / 2f, height / 2f, logo, style, slices, active = 0, rotation = rotation())
         val bounds = windowManager.maximumWindowMetrics.bounds
         badgePainter.draw(
             canvas, width / 2f, height / 2f, logo, if (centreX <= bounds.width() / 2f) width.toFloat() else 0f,
@@ -713,9 +709,7 @@ internal class SliceStage(context: Context) : View(context) {
         dismissTarget?.let { drawDismissTarget(canvas, it) }
         ring?.let { painter.drawRing(canvas, it.x, it.y, it.radius, it.pull, it.ready, it.accent, density) }
         slice?.let {
-            canvas.withRotation(it.rotation, it.x, it.y) {
-                painter.draw(canvas, it.x, it.y, it.size, it.style, it.slices, active = 0)
-            }
+            painter.draw(canvas, it.x, it.y, it.size, it.style, it.slices, active = 0, rotation = it.rotation)
             badge?.let { b ->
                 badgePainter.draw(
                     canvas, it.x, it.y, it.size, if (it.x <= width / 2f) width.toFloat() else 0f,

@@ -32,6 +32,18 @@ class SliceLogoTest {
         assertTrue(circleShadowRadii(shadow = true).first() > 0f)
     }
 
+    @Test fun theShadowIsDrawnBeforeTheSliceTurnsSoItDoesNotSpin() {
+        val events = mutableListOf<String>()
+        val canvas = object : Canvas() {
+            override fun drawCircle(cx: Float, cy: Float, radius: Float, paint: Paint) {
+                if (org.robolectric.Shadows.shadowOf(paint).shadowRadius > 0f) events += "shadow"
+            }
+            override fun rotate(degrees: Float) { events += "rotate $degrees" }
+        }
+        SliceLogoPainter().draw(canvas, 50f, 50f, 100f, SliceStyle.of(Flavour.ELECTRIC_CITRUS), 8, 0, rotation = 90f)
+        assertEquals(listOf("shadow", "rotate 90.0"), events)
+    }
+
     @Test fun eachOpenItemIsASliceUpToAWholeFruit() {
         assertEquals(0, SliceLogoPainter.sliceCount(0))
         assertEquals(3, SliceLogoPainter.sliceCount(3))
