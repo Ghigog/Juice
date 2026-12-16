@@ -12,7 +12,7 @@ now=$(($(adb shell date +%s | tr -d '\r') * 1000))
 cat > /tmp/economy.xml <<XML
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
-    <string name="categories">{&quot;main&quot;:{&quot;juice&quot;:9900,&quot;meter&quot;:80.0}}</string>
+    <string name="categories">{&quot;main&quot;:{&quot;juice&quot;:7000,&quot;meter&quot;:80.0}}</string>
     <long name="savedAt" value="$now" />
 </map>
 XML

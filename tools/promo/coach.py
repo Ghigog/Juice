@@ -11,25 +11,16 @@ rec = Recorder("coach")
 time.sleep(1)
 ensure_open()
 time.sleep(1.5)
-for i in range(10):
-    xml = dump()
-    title = centre_title(xml)
-    print("centre card:", title, flush=True)
-    if "Meet Coach" in title:
-        break
-    rail = [(x, y) for t, d, x, y, b, n in nodes(xml) if "Meet Coach" in t and b[2] < 380]
-    if rail:
-        tap(*rail[0])
-    else:
-        sh("input", "swipe", "190", "1800", "190", "1200", "500")
-    time.sleep(1.5)
+# Only Coach Jim is unlocked at this level, so his meet card is the centre card.
 shot("c03_meet")
 time.sleep(1.5)
 tick()
 time.sleep(5)
 shot("c04_chat"); dump("c04_chat")
 time.sleep(4)
-if tap_text("Message the coach", wait=6) or tap_text("Message", wait=2):
+if not tap_text("Message the coach", wait=6):
+    tap(480, 2222)  # the chat input, at the bottom like the capture field
+if True:
     time.sleep(0.8)
     type_text("I want to run three times a week")
     time.sleep(0.6)

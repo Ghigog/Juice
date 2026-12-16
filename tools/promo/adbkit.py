@@ -186,8 +186,8 @@ def ensure_open(tries=4):
     """Swipes the slice handle until the overlay is up (the service can take a moment to place it)."""
     for _ in range(tries):
         open_overlay()
-        time.sleep(3)
-        if find("Close Juice"):
+        time.sleep(4)
+        if overlay_up():
             return True
         print("overlay not open, retrying", flush=True)
         key(3)
@@ -228,3 +228,17 @@ def setup_settings(cloud=False):
     shot("s03_flavour"); dump("s03_flavour")
     key(3)
     time.sleep(5)
+
+
+def pixel(x, y):
+    import io
+    from PIL import Image
+    png = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout
+    return Image.open(io.BytesIO(png)).convert("RGB").getpixel((x, y))
+
+
+def overlay_up():
+    """The overlay's Add button (accent orange) sits bottom right; uiautomator can't read the screen while the juice moves."""
+    r, g, b = pixel(969, 2222)
+    print("add button pixel", (r, g, b), flush=True)
+    return r > 180 and 60 < g < 200 and b < 110
