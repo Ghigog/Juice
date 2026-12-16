@@ -3,6 +3,8 @@ shot s01_settings
 tapped Groq key (278, 1139)
 tapped Save (946, 1270)
 shot s02_key
+NOT FOUND Electric Citrus
+shot s02b_flavour
 shot a01_open
 shot a02_tilt
 tapped Enter new note (484, 2222)
@@ -11,7 +13,7 @@ shot a03_note0
 tapped Enter new note (484, 2222)
 tapped Add (969, 1401)
 shot a03_note1
-NOT FOUND Enter new note
+tapped Enter new note (484, 2222)
 tapped Add (969, 1401)
 shot a03_note2
 tapped Enter new note (484, 2222)
@@ -28,8 +30,8 @@ recorded seg1
 tapped On-device only (195, 1094)
 shot s03_cloud
 shot b01_open
-shot b02_meet
-meet card found True
+centre card: Book dentist appointment
+centre card: Meet Coach Humble Jumble Jim
 shot b03_chat
 shot b03b_chat
 NOT FOUND Message the coach
