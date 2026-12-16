@@ -231,10 +231,12 @@ def setup_settings(cloud=False):
 
 
 def pixel(x, y):
-    import io
-    from PIL import Image
-    png = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout
-    return Image.open(io.BytesIO(png)).convert("RGB").getpixel((x, y))
+    import struct
+    raw = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
+    w, h = struct.unpack("<II", raw[:8])
+    off = len(raw) - w * h * 4  # header is 12 or 16 bytes depending on the release
+    i = off + (y * w + x) * 4
+    return raw[i], raw[i + 1], raw[i + 2]
 
 
 def overlay_up():
