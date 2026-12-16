@@ -172,3 +172,39 @@ def centre_title(xml):
         if b[0] > 380 and 650 < y < 1000 and t:
             return t
     return ""
+
+
+def ensure_open(tries=4):
+    """Swipes the slice handle until the overlay is up (the service can take a moment to place it)."""
+    for _ in range(tries):
+        open_overlay()
+        time.sleep(3)
+        if find("Close Juice"):
+            return True
+        print("overlay not open, retrying", flush=True)
+        key(3)
+        time.sleep(3)
+    return False
+
+
+def setup_settings():
+    sh("am", "start", "-n", "com.juice/.MainActivity")
+    tap_text("Got it", wait=25, exact=True)
+    time.sleep(2)
+    if tap_text("Groq key", wait=15, exact=True):
+        time.sleep(1.5)
+        type_text("gsk_promo_demo")
+        time.sleep(0.8)
+        tap_text("Save", wait=5, exact=True)
+        time.sleep(4)
+    shot("s02_key"); dump("s02_key")
+    for _ in range(4):
+        if find("Electric Citrus") or not find("Settings"):
+            break
+        sh("input", "swipe", "540", "1900", "540", "900", "600")
+        time.sleep(1)
+    tap_text("Electric Citrus", wait=3)
+    time.sleep(1.5)
+    shot("s03_flavour"); dump("s03_flavour")
+    key(3)
+    time.sleep(5)

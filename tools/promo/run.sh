@@ -20,5 +20,5 @@ adb shell run-as com.juice cp /data/local/tmp/economy.xml shared_prefs/economy.x
 adb shell run-as com.juice ls -la shared_prefs
 mkdir -p promo-out
 python3 tools/promo/fake_groq.py > promo-out/fake_groq.txt 2>&1 &
-cd tools/promo && PROMO_OUT="$GITHUB_WORKSPACE/promo-out" python3 "${PROMO_SCRIPT:-coach.py}" 2>&1 | tee "$GITHUB_WORKSPACE/promo-out/log.txt"
+cd tools/promo && PROMO_OUT="$GITHUB_WORKSPACE/promo-out" python3 "${PROMO_SCRIPT:-capture.py}" 2>&1 | tee "$GITHUB_WORKSPACE/promo-out/log.txt"
 true
