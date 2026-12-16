@@ -1,11 +1,12 @@
-NOT FOUND Got it
+dismissed ANR
+tapped Got it (540, 1436)
 shot s02_key
-NOT FOUND On-device only
+dismissed ANR
+tapped On-device only (195, 1094)
 shot s02b_cloud
+dismissed ANR
 NOT FOUND Electric Citrus
 shot s03_flavour
-overlay not open, retrying
-overlay not open, retrying
 centre card: Meet Nurse-free Nibbles Nora
 centre card: Meet Coach Humble Jumble Jim
 shot c03_meet
