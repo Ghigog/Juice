@@ -187,17 +187,28 @@ def ensure_open(tries=4):
     return False
 
 
-def setup_settings():
+def setup_settings(cloud=False):
     sh("am", "start", "-n", "com.juice/.MainActivity")
     tap_text("Got it", wait=25, exact=True)
     time.sleep(2)
-    if tap_text("Groq key", wait=15, exact=True):
+    # The key field has no text of its own; it sits to the left of the Paste button.
+    paste = None
+    end = time.time() + 15
+    while not paste and time.time() < end:
+        paste = find("Paste", exact=True)
+        time.sleep(0.5)
+    if paste:
+        tap(paste[0] - 450, paste[1])
         time.sleep(1.5)
         type_text("gsk_promo_demo")
         time.sleep(0.8)
         tap_text("Save", wait=5, exact=True)
         time.sleep(4)
     shot("s02_key"); dump("s02_key")
+    if cloud:
+        tap_text("On-device only", wait=5, exact=True)
+        time.sleep(2)
+        shot("s02b_cloud"); dump("s02b_cloud")
     for _ in range(4):
         if find("Electric Citrus") or not find("Settings"):
             break
