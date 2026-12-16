@@ -48,7 +48,7 @@ class SliceLogoTest {
         val style = SliceStyle.of(Flavour.ELECTRIC_CITRUS)
         val colours = mutableListOf<Int>()
         val canvas = object : Canvas() {
-            override fun drawPath(path: android.graphics.Path, paint: Paint) { if (paint.style == Paint.Style.FILL) colours += paint.color }
+            override fun drawPath(path: android.graphics.Path, paint: Paint) { colours += paint.color }
         }
         SliceLogoPainter().draw(canvas, 50f, 50f, 100f, style, 5, active = -1, highlighted = 3)
         assertEquals(List(3) { style.highlight } + List(2) { style.segment }, colours)
