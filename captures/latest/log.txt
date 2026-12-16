@@ -1,0 +1,19 @@
+shot 01_launch
+shot 02_after_back
+NOT FOUND Got it
+shot 03_settings
+shot 04_home
+shot 05_overlay
+shot 06_overlay_settled
+tapped Enter new note (484, 2222)
+shot 07_typed_0
+shot 08_saved_0
+NOT FOUND Enter new note
+NOT FOUND Enter new note
+card hint None
+shot 10_tick_mid
+shot 11_after_tick
+shot 12_cross_mid
+shot 13_after_cross
+recorded explore
+screen 1080 2400
