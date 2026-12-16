@@ -1,40 +1,24 @@
-NOT FOUND Got it
-shot s01_settings
-NOT FOUND Groq key
-shot s02_key
-NOT FOUND Electric Citrus
-shot s02b_flavour
-shot a01_open
-shot a02_tilt
-NOT FOUND Enter new note
-tapped Add (969, 1401)
-shot a03_note0
-NOT FOUND Enter new note
-tapped Add (969, 1401)
-shot a03_note1
-NOT FOUND Enter new note
-tapped Add (969, 1401)
-shot a03_note2
-NOT FOUND Enter new note
-tapped Add (969, 1401)
-shot a03_note3
-shot a05_cards
-shot a06_tick
-shot a07_tick2
-shot a08_cross
-shot a09_before_shake
-shot a10_shake
-shot a11_end
-recorded seg1
-tapped On-device only (540, 1211)
-shot s03_cloud
-shot b01_open
-centre card: Book dentist appointment
-centre card: Meet Coach Humble Jumble Jim
-shot b03_chat
-shot b03b_chat
+tapped Got it (540, 1436)
+tapped Groq key (278, 1139)
+tapped Save (946, 1270)
+shot c01_key
+tapped On-device only (195, 1094)
+shot c02_cloud
+centre card: 
+centre card: 
+centre card: Chrome
+centre card: Chrome
+centre card: Chrome
+centre card: Chrome
+centre card: Chrome
+centre card: Chrome
+centre card: Chrome
+centre card: Chrome
+shot c03_meet
+shot c04_chat
 NOT FOUND Message the coach
-NOT FOUND Message
-shot b04_sent
-shot b05_reply
-recorded seg2
+tapped Message (902, 1512)
+NOT FOUND Send
+shot c05_sent
+shot c06_reply
+recorded coach
