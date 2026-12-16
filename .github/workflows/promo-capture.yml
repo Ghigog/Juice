@@ -30,7 +30,7 @@ jobs:
       # Promo build only: point Groq at the stand-in server on the runner (fake_groq.py) and allow plain HTTP to it.
       - name: Point Groq at the stand-in server
         run: |
-          sed -i 's#https://api.groq.com/openai/v1#http://10.0.2.2:8765/openai/v1#' app/src/main/java/com/juice/groq/GroqTransport.kt app/src/main/java/com/juice/coach/CoachClient.kt
+          sed -i 's#https://api.groq.com/openai/v1#http://10.0.2.2:8765/openai/v1#' app/src/main/java/com/juice/groq/GroqTransport.kt app/src/main/java/com/juice/coach/CoachClient.kt app/src/main/java/com/juice/intake/GroqClient.kt
           sed -i 's#<application#<application android:usesCleartextTraffic="true"#' app/src/main/AndroidManifest.xml
           grep -rn "10.0.2.2\|api.groq.com" app/src/main --include=*.kt
 
