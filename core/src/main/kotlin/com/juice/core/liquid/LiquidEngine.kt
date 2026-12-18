@@ -90,7 +90,15 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
     /** The juice it is heading for: what is in the glass plus what is still streaming in. */
     val target: Int get() = sim.count + pending
 
-    fun resize(wDp: Float, hDp: Float) { sim.resize(wDp, hDp); wake() }
+    /**
+     * Fits the glass to a new size. With [fill] (0 to 1) the juice is refilled to that level of the new glass at once,
+     * already resting: a wider glass (the centre card when its category has no items) needs more juice to show the same level.
+     */
+    fun resize(wDp: Float, hDp: Float, fill: Float? = null) {
+        val changed = wDp != sim.width || hDp != sim.height
+        sim.resize(wDp, hDp)
+        if (changed && fill != null) fill(fill) else wake()
+    }
 
     fun touchDown(x: Float, y: Float) {
         if (!motion) return

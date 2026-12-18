@@ -270,7 +270,7 @@ class JuiceLiquidView internal constructor(
                 // The first pour is already resting, so opening the overlay never shows the glass filling up.
                 created.fill(f)
                 publish(created)
-            } else { e.resize(wd, hd); publish(e) }
+            } else { e.resize(wd, hd, f); publish(e) }
             startLoop()
         }
         layoutField()
