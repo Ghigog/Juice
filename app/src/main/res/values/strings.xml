@@ -173,7 +173,7 @@
     </plurals>
     <string name="repeat_picker_week">Every week</string>
     <string name="repeat_picker_time">Set a time</string>
-    <string name="time_picker_title">Due at</string>
+    <string name="time_picker_title">Due at (reminds an hour before)</string>
     <string name="time_picker_none">No time</string>
     <plurals name="chip_picker_weeks">
         <item quantity="one">%d week</item>
