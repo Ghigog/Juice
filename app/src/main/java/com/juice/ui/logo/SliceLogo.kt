@@ -33,7 +33,8 @@ data class SliceStyle(
 
 /**
  * Juice's logo and handle: a fruit slice whose segments are the open items. Eight or more fill
- * the fruit; fewer leave that many segments. The [active] one (the focused card) pops out.
+ * the fruit; fewer leave that many segments. The [active] one (the focused card) pops out, and so
+ * do the first [highlighted] ones (the deadlines coming on the handle).
  */
 class SliceLogoPainter {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -53,7 +54,7 @@ class SliceLogoPainter {
      */
     fun draw(
         canvas: Canvas, cx: Float, cy: Float, size: Float, style: SliceStyle, slices: Int, active: Int,
-        shadow: Boolean = true, rotation: Float = 0f,
+        shadow: Boolean = true, rotation: Float = 0f, highlighted: Int = 0,
     ) {
         canvas.save()
         canvas.translate(cx - size / 2, cy - size / 2)
@@ -90,7 +91,7 @@ class SliceLogoPainter {
             val a0 = -90f + i * 45f + GAP
             val a1 = -90f + (i + 1) * 45f - GAP
             val mid = Math.toRadians(((a0 + a1) / 2).toDouble())
-            val pop = i == active
+            val pop = i == active || i < highlighted
             canvas.save()
             if (pop) canvas.translate(3f * cos(mid).toFloat(), 3f * sin(mid).toFloat())
             path.rewind()

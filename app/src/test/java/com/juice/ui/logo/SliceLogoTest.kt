@@ -44,6 +44,16 @@ class SliceLogoTest {
         assertEquals(listOf("shadow", "rotate 90.0"), events)
     }
 
+    @Test fun theFirstSegmentsAreHighlightedOneForEachDeadlineComing() {
+        val style = SliceStyle.of(Flavour.ELECTRIC_CITRUS)
+        val colours = mutableListOf<Int>()
+        val canvas = object : Canvas() {
+            override fun drawPath(path: android.graphics.Path, paint: Paint) { colours += paint.color }
+        }
+        SliceLogoPainter().draw(canvas, 50f, 50f, 100f, style, 5, active = -1, highlighted = 3)
+        assertEquals(List(3) { style.highlight } + List(2) { style.segment }, colours)
+    }
+
     @Test fun eachOpenItemIsASliceUpToAWholeFruit() {
         assertEquals(0, SliceLogoPainter.sliceCount(0))
         assertEquals(3, SliceLogoPainter.sliceCount(3))
