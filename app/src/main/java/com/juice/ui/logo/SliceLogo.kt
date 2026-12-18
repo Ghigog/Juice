@@ -46,16 +46,25 @@ class SliceLogoPainter {
     private val oval = RectF()
     private val scaleDash = DashPathEffect(floatArrayOf(13f, 4.28f), 0f)
 
-    /** Draws the logo [size] px across, centred on ([cx], [cy]), with a soft drop shadow unless [shadow] is off. */
-    fun draw(canvas: Canvas, cx: Float, cy: Float, size: Float, style: SliceStyle, slices: Int, active: Int, shadow: Boolean = true) {
+    /**
+     * Draws the logo [size] px across, centred on ([cx], [cy]) and turned [rotation] degrees, with a
+     * soft drop shadow unless [shadow] is off. Only the fruit turns: the shadow keeps falling
+     * straight down, so the light stays put while the slice spins.
+     */
+    fun draw(
+        canvas: Canvas, cx: Float, cy: Float, size: Float, style: SliceStyle, slices: Int, active: Int,
+        shadow: Boolean = true, rotation: Float = 0f,
+    ) {
         canvas.save()
         canvas.translate(cx - size / 2, cy - size / 2)
         canvas.scale(size / VIEW, size / VIEW)
 
+        // The flesh is a disc, so it looks the same at any angle: drawn before the turn, its shadow stays below it.
         fill.color = style.flesh
         if (shadow) fill.setShadowLayer(14f, 0f, 10f, SHADOW)
         canvas.drawCircle(C, C, 58f, fill)
         fill.clearShadowLayer()
+        canvas.rotate(rotation, C, C)
 
         stroke.color = style.rim
         if (style.rimShape == RimShape.Honeycomb) {
