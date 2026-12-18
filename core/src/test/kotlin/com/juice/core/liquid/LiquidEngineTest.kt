@@ -273,6 +273,26 @@ class LiquidEngineTest {
         assertTrue(e.allInsideTheGlass())
     }
 
+    @Test fun aWiderGlassIsRefilledToTheSameLevelAcrossItsFloor() {
+        val e = LiquidEngine(140f, 260f, Random(3)).apply { fill(0.15f) }
+        e.run(60)
+        e.resize(260f, 260f, 0.15f)
+        assertEquals(LiquidEngine.particlesFor(0.15f, 260f, 260f, e.sim.p.h), e.sim.count)
+        e.run(240)
+        val xs = (0 until e.sim.count).map { e.sim.x[it] }
+        val innerFloor = e.sim.width - 2 * e.sim.p.inset
+        assertTrue(xs.max() - xs.min() >= 0.8f * innerFloor, "span ${xs.max() - xs.min()} of $innerFloor")
+        assertTrue(e.allInsideTheGlass())
+    }
+
+    @Test fun resizingToTheSameSizeKeepsTheJuiceAsItIs() {
+        val e = engine()
+        e.run(30)
+        val before = e.sim.x.copyOf(e.sim.count)
+        e.resize(200f, 260f, 0.5f)
+        assertContentEquals(before, e.sim.x.copyOf(e.sim.count))
+    }
+
     @Test fun theSameSeedGivesTheSameSlosh() {
         fun run() = engine(seed = 9).apply { shake(90) }.sim.x.copyOf(200)
         assertContentEquals(run(), run())
