@@ -104,8 +104,9 @@ class GestureRecognizer(private val threshold: Double = DEFAULT_THRESHOLD) {
 
     /**
      * A tick is read from its lowest point: the part before it must run down (rightward or near-vertical), the
-     * part after it must rise to the right and be a little longer, and each part must be fairly straight.
-     * Finding the corner this way, rather than by splitting at sharp turns, keeps a rounded bottom, a curved or
+     * part after it must rise to the right and be at least most of its length, and each part must stay close to a
+     * straight line, so a sharp V reads as a tick and a rounded U does not.
+     * Finding the corner this way, rather than by splitting at sharp turns, keeps a slightly rounded bottom, a curved or
      * steep upstroke, finger jitter and a little flick at either end from breaking the read. Null if not a tick.
      */
     private fun tick(stroke: List<GesturePoint>): Double? {
@@ -119,6 +120,8 @@ class GestureRecognizer(private val threshold: Double = DEFAULT_THRESHOLD) {
         val down = Segment(points[first], points[corner], points.subList(first, corner + 1))
         val up = Segment(points[corner], points[last], points.subList(corner, last + 1))
         if (down.straightness < TICK_STRAIGHTNESS || up.straightness < TICK_STRAIGHTNESS) return null
+        // A sharp corner keeps each arm close to its chord; a rounded U bottom bows the arms away from theirs.
+        if (bend(down) > TICK_BEND || bend(up) > TICK_BEND) return null
         if (down.dy <= 0 || up.dy >= 0 || up.dx <= 0) return null
         val downAngle = Math.toDegrees(atan2(down.dy, down.dx))
         val upAngle = Math.toDegrees(atan2(-up.dy, up.dx))
@@ -127,6 +130,12 @@ class GestureRecognizer(private val threshold: Double = DEFAULT_THRESHOLD) {
         val upChord = hypot(up.dx, up.dy)
         if (upChord < downChord * TICK_RATIO || downChord < upChord * TICK_MIN_HOOK) return null
         return confidence((down.straightness + up.straightness) / 2)
+    }
+
+    /** The farthest any point of [segment] strays from its chord, as a share of the chord's length. */
+    private fun bend(segment: Segment): Double {
+        val chord = hypot(segment.dx, segment.dy)
+        return segment.points.maxOf { abs((it.x - segment.start.x) * segment.dy - (it.y - segment.start.y) * segment.dx) } / (chord * chord)
     }
 
     /** Two long mirror-slanted lines that cross, alone or joined by one shorter connector, or null. */
@@ -185,9 +194,10 @@ class GestureRecognizer(private val threshold: Double = DEFAULT_THRESHOLD) {
         private const val MIN_STRAIGHTNESS = 0.85
         private const val SHARP_TURN = 45.0
         private const val SLIVER = 0.1
-        private const val TICK_RATIO = 1.1
+        private const val TICK_RATIO = 0.7
         private const val TICK_MIN_HOOK = 0.2
         private const val TICK_STRAIGHTNESS = 0.8
+        private const val TICK_BEND = 0.12
         // At most this share of the resampled path may trail past the arms' far ends as landing or lifting flicks.
         private const val TICK_FLICK = 0.2
         // Degrees from the rightward horizontal: the downstroke may lean slightly left of vertical; the upstroke rises right.
