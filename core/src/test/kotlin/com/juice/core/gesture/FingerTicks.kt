@@ -7,23 +7,62 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Ticks as a finger draws them on a phone: densely sampled, a little jittery, often with a rounded bottom, a
+ * Ticks as a finger draws them on a phone: densely sampled, a little jittery, sometimes with a slightly rounded bottom, a
  * bowed or steep upstroke, and a small flick where the finger lands or lifts. Seeded, so the set never changes.
  */
 internal object FingerTicks {
-    fun generate(count: Int, seed: Int): List<List<GesturePoint>> {
+    /** Ticks whose upstroke is [upRatio] times the downstroke and whose bottom is rounded by up to [round] of it. */
+    fun generate(
+        count: Int,
+        seed: Int,
+        upRatio: ClosedFloatingPointRange<Double> = 1.0..3.0,
+        round: ClosedFloatingPointRange<Double> = 0.0..0.2,
+    ): List<List<GesturePoint>> {
         val random = Random(seed)
-        return List(count) { tick(random) }
+        return List(count) { tick(random, upRatio, round) }
+    }
+
+    /** Wonky Us: near-vertical sides, either leaning right, joined by a round bottom, the right side often longer. */
+    fun us(count: Int, seed: Int): List<List<GesturePoint>> {
+        val random = Random(seed)
+        return List(count) { u(random) }
+    }
+
+    private fun u(random: Random): List<GesturePoint> = with(random) {
+        val radius = between(15.0, 50.0)
+        val left = radius * between(0.8, 3.0)
+        val right = left * between(0.9, 2.0)
+        val leanLeft = between(-0.1, 0.35)
+        val leanRight = between(0.0, 0.45)
+        val jitter = between(0.3, 1.5)
+        val ox = between(50.0, 600.0)
+        val oy = between(200.0, 1200.0)
+        val ideal = mutableListOf<GesturePoint>()
+        val bottomLeft = GesturePoint(ox + left * leanLeft, oy + left)
+        line(GesturePoint(ox, oy), bottomLeft, 0.0, 1.0, 3.0, ideal)
+        val centre = GesturePoint(bottomLeft.x + radius, bottomLeft.y)
+        val arcSteps = (PI * radius / 3.0).toInt().coerceAtLeast(4)
+        for (i in 1..arcSteps) {
+            val angle = PI - PI * i / arcSteps
+            ideal.add(GesturePoint(centre.x + radius * cos(angle), centre.y + radius * sin(angle)))
+        }
+        val bottomRight = ideal.last()
+        line(bottomRight, GesturePoint(bottomRight.x + right * leanRight, bottomRight.y - right), 0.0, 1.0, 3.0, ideal)
+        ideal.map { GesturePoint(it.x + between(-jitter, jitter), it.y + between(-jitter, jitter)) }
     }
 
     private fun Random.between(from: Double, to: Double) = from + nextDouble() * (to - from)
 
-    private fun tick(random: Random): List<GesturePoint> = with(random) {
+    private fun tick(
+        random: Random,
+        upRatio: ClosedFloatingPointRange<Double>,
+        roundShare: ClosedFloatingPointRange<Double>,
+    ): List<GesturePoint> = with(random) {
         val downAngle = between(30.0, 85.0) * PI / 180
         val upAngle = between(30.0, 80.0) * PI / 180
-        val downLength = between(25.0, 90.0)
-        val upLength = downLength * between(1.2, 3.0)
-        val round = between(0.0, 0.35) * downLength
+        val downLength = between(40.0, 150.0)
+        val upLength = downLength * between(upRatio.start, upRatio.endInclusive)
+        val round = between(roundShare.start, roundShare.endInclusive) * downLength
         val bow = between(-0.08, 0.08) * upLength
         val jitter = between(0.3, 1.8)
         val step = between(1.5, 6.0)

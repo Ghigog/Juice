@@ -159,6 +159,24 @@ class GestureRecognizerTest {
     }
 
     @Test
+    fun sharpVsAreTicksEvenWithArmsOfEqualLength() {
+        assertIs<GestureResult.Checkmark>(recogniser.recognise(path(0.0, 0.0, 50.0, 100.0, 100.0, 0.0)))
+        assertIs<GestureResult.Checkmark>(recogniser.recognise(path(0.0, 0.0, 70.0, 90.0, 120.0, 10.0)))
+        val vs = FingerTicks.generate(count = 300, seed = 11, upRatio = 0.75..1.3, round = 0.0..0.05)
+        val read = vs.count { recogniser.recognise(it) is GestureResult.Checkmark }
+        assertEquals(true, read >= vs.size * 0.95, "$read of ${vs.size} sharp Vs read")
+    }
+
+    @Test
+    fun roundedUsAreNotTicks() {
+        val u = path(0.0, 0.0, 2.0, 60.0, 8.0, 80.0, 20.0, 92.0, 40.0, 96.0, 60.0, 90.0, 72.0, 75.0, 80.0, 40.0, 90.0, -20.0)
+        assertRead(GestureResult.NotRecognised, listOf(u))
+        val us = FingerTicks.us(count = 300, seed = 13)
+        val read = us.count { recogniser.recognise(it) is GestureResult.Checkmark }
+        assertEquals(true, read <= us.size * 0.02, "$read of ${us.size} wonky Us read as ticks")
+    }
+
+    @Test
     fun roundedSteepAndFlickedTicksAreTicks() {
         val rounded = path(0.0, 0.0, 20.0, 30.0, 30.0, 42.0, 38.0, 46.0, 46.0, 44.0, 56.0, 34.0, 120.0, -50.0)
         val steepUp = path(0.0, 0.0, 15.0, 40.0, 25.0, -60.0)
@@ -183,8 +201,7 @@ class GestureRecognizerTest {
     }
 
     @Test
-    fun aDownRightPartAsLongAsTheUpRightOneOrLongerIsNotATick() {
-        assertRead(GestureResult.NotRecognised, listOf(path(0.0, 0.0, 60.0, 80.0, 110.0, 20.0)))
+    fun aDownstrokeMuchLongerThanTheUpstrokeIsNotATick() {
         assertRead(GestureResult.NotRecognised, listOf(path(0.0, 0.0, 60.0, 80.0, 100.0, 30.0)))
         assertRead(GestureResult.NotRecognised, listOf(path(0.0, 0.0, 60.0, 80.0, 80.0, 55.0)))
     }
@@ -236,8 +253,8 @@ class GestureRecognizerTest {
     }
 
     @Test
-    fun linesMeetingAtAnEndAreNotAnX() {
+    fun linesMeetingAtAnEndAreATickNotAnX() {
         val v = listOf(line(GesturePoint(100.0, 100.0), GesturePoint(160.0, 200.0)), line(GesturePoint(160.0, 200.0), GesturePoint(220.0, 100.0)))
-        assertRead(GestureResult.NotRecognised, v)
+        assertRead(GestureResult.Checkmark(1.0), v)
     }
 }
