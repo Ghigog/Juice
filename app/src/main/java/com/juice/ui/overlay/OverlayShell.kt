@@ -485,6 +485,7 @@ fun OverlayShell(
             state.categoryNaming?.let { naming ->
                 CategoryNameField(
                     naming, hud, reduceMotion = settings.reduceMotion, onSave = state::saveNaming, onCancel = state::cancelNaming,
+                    onDelete = state::deleteNaming,
                     onPick = { actions.feedback(FeedbackEvent.SNAP) },
                     modifier = Modifier
                         .fillMaxSize()

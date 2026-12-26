@@ -172,6 +172,44 @@ class CategoryShellStateTest {
     }
 
     @Test
+    fun deletingACategoryGoesToMainWithItsCards() {
+        val work = withWork()
+        val state = open()
+        state.nextCategory()
+        val note = state.capture("Call Sam")!!
+        state.beginRename()
+        state.deleteNaming()
+        assertNull(state.categoryNaming)
+        assertEquals(main, state.category)
+        assertEquals(listOf(main), state.categories.list)
+        assertEquals(listOf(note.id), state.items.map { it.id })
+        assertEquals(Category.MAIN_ID, runBlocking { items.get(note.id) }!!.categoryId)
+        assertNull(runBlocking { categories.get(work.id) })
+    }
+
+    @Test
+    fun undoingAfterItsCategoryIsDeletedBringsTheCardBackOnMain() {
+        withWork()
+        val state = open()
+        state.nextCategory()
+        val note = state.capture("Call Sam")!!
+        state.dismiss(note)
+        state.beginRename()
+        state.deleteNaming()
+        state.undoLast()
+        assertEquals(listOf(note.id), state.items.map { it.id })
+        assertEquals(Category.MAIN_ID, runBlocking { items.get(note.id) }!!.categoryId)
+    }
+
+    @Test
+    fun mainIsNeverDeleted() {
+        val state = open()
+        state.beginRename()
+        state.deleteNaming()
+        assertEquals(listOf(main), state.categories.list)
+    }
+
+    @Test
     fun mainOpensTheSheetAndTakesAColourButKeepsItsName() {
         val state = open()
         state.beginRename()
