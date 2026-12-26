@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import com.juice.RegisterComposeActivity
 import com.juice.core.category.Category
@@ -97,6 +98,39 @@ class CategoryNameFieldTest {
         }
         compose.onNodeWithTag(TAG_CATEGORY_NAME_INPUT).assert(SemanticsMatcher.keyNotDefined(SemanticsActions.SetText))
         compose.onNodeWithTag(TAG_CATEGORY_SWATCH_PREFIX + CategoryPalette.colours[0].accent).assertIsDisplayed()
+    }
+
+    private fun showSheet(category: Category?, onDelete: () -> Unit = {}) = compose.setContent {
+        CategoryNameField(
+            naming = CategoryNaming(category), hud = Hud(), reduceMotion = true,
+            onSave = { _, _ -> }, onCancel = {}, onDelete = onDelete, modifier = Modifier.fillMaxSize(),
+        )
+    }
+
+    @Test
+    fun deleteAsksFirstAndCancelReturnsToTheSheet() {
+        var deleted = 0
+        showSheet(Category("c1", "Work")) { deleted++ }
+        compose.onNodeWithTag(TAG_CATEGORY_DELETE).performClick()
+        assertEquals(0, deleted)
+        compose.onNodeWithText("Delete Work?").assertIsDisplayed()
+        compose.onNodeWithTag(TAG_CATEGORY_DELETE_CANCEL).performClick()
+        compose.onNodeWithTag(TAG_CATEGORY_NAME_INPUT).assertIsDisplayed()
+        compose.onNodeWithTag(TAG_CATEGORY_DELETE).performClick()
+        compose.onNodeWithTag(TAG_CATEGORY_DELETE_CONFIRM).performClick()
+        assertEquals(1, deleted)
+    }
+
+    @Test
+    fun mainHasNoDelete() {
+        showSheet(Category(Category.MAIN_ID, Category.MAIN_NAME))
+        compose.onNodeWithTag(TAG_CATEGORY_DELETE).assertDoesNotExist()
+    }
+
+    @Test
+    fun aNewCategoryHasNoDelete() {
+        showSheet(null)
+        compose.onNodeWithTag(TAG_CATEGORY_DELETE).assertDoesNotExist()
     }
 
     @Test

@@ -278,6 +278,19 @@ class CharacterRepositoryTest {
     }
 
     @Test
+    fun aDeletedCoachCategoryComesBackWithTheCoachsNextCard() = runBlocking {
+        characters.meet(jim)
+        categories.delete(jimCategory)
+        characters.createTasks("jim", listOf(CoachTask.Add("Run", daily)), today) { "r1" }
+        assertEquals(listOf("main", jimCategory), categories.observe().first().map { it.id })
+        categories.delete(jimCategory)
+        val now = Instant.parse("2026-01-01T00:00:00Z")
+        characters.recordConversation("jim", now)
+        assertTrue(characters.createCheckInIfDue(jim, now.plusSeconds(30L * 24 * 3600)))
+        assertEquals(listOf("main", jimCategory), categories.observe().first().map { it.id })
+    }
+
+    @Test
     fun aOneOffIsSavedAsACadencelessTaskInTheCoachCategory() = runBlocking {
         val ids = listOf("t1", "r1").iterator()
         characters.createTasks("jim", listOf(CoachTask.Once("Buy running shoes"), CoachTask.Add("Run", daily)), today) { ids.next() }

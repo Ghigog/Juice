@@ -148,6 +148,9 @@
     <string name="category_colour_label">Juice colour</string>
     <string name="category_save">Save</string>
     <string name="category_cancel">Cancel</string>
+    <string name="category_delete">Delete</string>
+    <string name="category_delete_title">Delete %1$s?</string>
+    <string name="category_delete_confirm">Its cards will move to Main.</string>
     <string name="shelf_move_earlier">Move earlier</string>
     <string name="shelf_move_later">Move later</string>
     <string name="creator_title">Summon a coach. What hobby do you want to get better at?</string>

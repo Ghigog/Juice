@@ -184,6 +184,8 @@ class CharacterRepository(
         today: LocalDate = LocalDate.now(),
         newId: () -> String = { UUID.randomUUID().toString() },
     ) {
+        // The person may have deleted the coach's category; new cards need it back to be seen.
+        if (tasks.any { it is CoachTask.Add || it is CoachTask.Once }) registry().byId(characterId)?.let { meet(it) }
         tasks.forEach { task ->
             when (task) {
                 is CoachTask.Add ->
@@ -207,6 +209,7 @@ class CharacterRepository(
     suspend fun createCheckInIfDue(character: Character, now: Instant): Boolean {
         if (!CharacterTransitions.checkInDue(state(character.id), character, now)) return false
         if (items.get(checkInCardId(character)) != null) return false
+        meet(character)
         items.save(Item(checkInCardId(character), ItemType.Task, "Check in with ${character.name}", characterId = character.id, categoryId = coachCategoryId(character.id)))
         return true
     }

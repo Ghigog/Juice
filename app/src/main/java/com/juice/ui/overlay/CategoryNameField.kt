@@ -53,11 +53,15 @@ const val TAG_CATEGORY_NAME_FIELD = "category_name_field"
 const val TAG_CATEGORY_NAME_INPUT = "category_name_input"
 const val TAG_CATEGORY_NAME_SAVE = "category_name_save"
 const val TAG_CATEGORY_NAME_CANCEL = "category_name_cancel"
+const val TAG_CATEGORY_DELETE = "category_delete"
+const val TAG_CATEGORY_DELETE_CONFIRM = "category_delete_confirm"
+const val TAG_CATEGORY_DELETE_CANCEL = "category_delete_cancel"
 const val TAG_CATEGORY_SWATCH_PREFIX = "category_swatch_"
 
 /**
  * The glass field for naming a new category or renaming one ([naming]). It rises in from below on a spring, or
- * simply fades in with reduce motion, and takes focus with the keyboard up.
+ * simply fades in with reduce motion, and takes focus with the keyboard up. Any category but Main can also be
+ * deleted from here, after a confirmation.
  */
 @Composable
 internal fun CategoryNameField(
@@ -69,9 +73,12 @@ internal fun CategoryNameField(
     modifier: Modifier = Modifier,
     /** Plays the tap sound and haptic when a swatch is picked. */
     onPick: () -> Unit = {},
+    /** Deletes the category, once the person has confirmed it. */
+    onDelete: () -> Unit = {},
 ) {
     var name by remember(naming) { mutableStateOf(naming.renaming?.name.orEmpty()) }
     var picked by remember(naming) { mutableStateOf(naming.colour) }
+    var confirming by remember(naming) { mutableStateOf(false) }
     val mainName = naming.renaming?.id == Category.MAIN_ID
     val accent = picked?.let { Color(it.accent) } ?: hud.accent
     val focus = remember { FocusRequester() }
@@ -100,39 +107,56 @@ internal fun CategoryNameField(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(title, fontSize = JuiceType.SheetHeading, fontWeight = FontWeight.Bold)
-            BasicTextField(
-                value = name,
-                onValueChange = { name = it },
-                singleLine = true,
-                readOnly = mainName,
-                textStyle = LocalTextStyle.current.copy(fontSize = JuiceType.Chat, color = Color.White),
-                cursorBrush = SolidColor(accent),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { onSave(name, picked?.accent) }),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = fieldLabel }.testTag(TAG_CATEGORY_NAME_INPUT),
-                decorationBox = { field ->
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(56.dp)
-                            .clip(shape)
-                            .background(JuiceColors.white(0.14f))
-                            .border(1.dp, JuiceColors.white(0.25f), shape)
-                            .padding(horizontal = 20.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (name.isEmpty()) Text(stringResource(R.string.category_name_hint), fontSize = JuiceType.Chat, color = JuiceColors.white(0.6f))
-                        field()
+            if (confirming) {
+                Text(stringResource(R.string.category_delete_title, naming.renaming?.name.orEmpty()), fontSize = JuiceType.SheetHeading, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.category_delete_confirm), fontSize = JuiceType.Body)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton(stringResource(R.string.category_cancel), JuiceColors.white(0.14f), Color.White, Modifier.weight(1f).testTag(TAG_CATEGORY_DELETE_CANCEL)) { confirming = false }
+                    PillButton(stringResource(R.string.category_delete), JuiceColors.No, JuiceColors.Ink, Modifier.weight(1f).testTag(TAG_CATEGORY_DELETE_CONFIRM), onDelete)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, fontSize = JuiceType.SheetHeading, fontWeight = FontWeight.Bold)
+                    if (naming.renaming != null && !mainName) {
+                        Text(
+                            stringResource(R.string.category_delete), color = JuiceColors.No, fontSize = JuiceType.Body, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag(TAG_CATEGORY_DELETE).touchTarget({ confirming = true }).padding(horizontal = 8.dp),
+                        )
                     }
-                },
-            )
-            if (naming.renaming != null) {
-                Swatches(picked, onPick = { picked = it; onPick() })
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton(stringResource(R.string.category_cancel), JuiceColors.white(0.14f), Color.White, Modifier.weight(1f).testTag(TAG_CATEGORY_NAME_CANCEL), onCancel)
-                PillButton(stringResource(R.string.category_save), accent, JuiceColors.Ink, Modifier.weight(1f).testTag(TAG_CATEGORY_NAME_SAVE)) { onSave(name, picked?.accent) }
+                }
+                BasicTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    readOnly = mainName,
+                    textStyle = LocalTextStyle.current.copy(fontSize = JuiceType.Chat, color = Color.White),
+                    cursorBrush = SolidColor(accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { onSave(name, picked?.accent) }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = fieldLabel }.testTag(TAG_CATEGORY_NAME_INPUT),
+                    decorationBox = { field ->
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                                .clip(shape)
+                                .background(JuiceColors.white(0.14f))
+                                .border(1.dp, JuiceColors.white(0.25f), shape)
+                                .padding(horizontal = 20.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (name.isEmpty()) Text(stringResource(R.string.category_name_hint), fontSize = JuiceType.Chat, color = JuiceColors.white(0.6f))
+                            field()
+                        }
+                    },
+                )
+                if (naming.renaming != null) {
+                    Swatches(picked, onPick = { picked = it; onPick() })
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton(stringResource(R.string.category_cancel), JuiceColors.white(0.14f), Color.White, Modifier.weight(1f).testTag(TAG_CATEGORY_NAME_CANCEL), onCancel)
+                    PillButton(stringResource(R.string.category_save), accent, JuiceColors.Ink, Modifier.weight(1f).testTag(TAG_CATEGORY_NAME_SAVE)) { onSave(name, picked?.accent) }
+                }
             }
         }
     }

@@ -182,6 +182,25 @@ class OverlayShellState(
         }
     }
 
+    /** Deletes the category the sheet is open on and goes to Main, where its cards move; Main itself is never deleted. */
+    fun deleteNaming() {
+        val id = categoryNaming?.renaming?.id ?: return
+        if (id == Category.MAIN_ID) return
+        categoryNaming = null
+        val repo = categoryRepository ?: return
+        held = null
+        categories = Categories(categories.list.filterNot { it.id == id })
+        moveUndoToMain(id)
+        if (routinesState.isInitialized()) routines.moveUndoToMain(id)
+        if (category.id == id) show(categories.list.first())
+        scope.launch { repo.delete(id) }
+    }
+
+    /** An undo after its category [id] is deleted brings the card back on Main instead of nowhere. */
+    private fun moveUndoToMain(id: String) {
+        undo = undo?.let { if (it.item.categoryId == id) it.copy(item = it.item.copy(categoryId = Category.MAIN_ID)) else it }
+    }
+
     /** Moves [id] to [toIndex] (never before Main) and saves the order; false when the order did not change. */
     fun moveCategory(id: String, toIndex: Int): Boolean = apply(categories.move(id, toIndex))
 
