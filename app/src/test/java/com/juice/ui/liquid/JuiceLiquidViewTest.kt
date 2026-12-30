@@ -131,6 +131,28 @@ class JuiceLiquidViewTest {
         assertEquals(Color.RED, bmp.getPixel(x, y) or 0xFF000000.toInt())
     }
 
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun anEruptionIsDrawnAboveTheCard() {
+        val v = view(1f)
+        v.setFlavour(Color.RED, Color.BLACK)
+        val above = 300
+        fun spray(): Bitmap {
+            val bmp = Bitmap.createBitmap(340, 440 + above, Bitmap.Config.ARGB_8888)
+            v.draw(Canvas(Bitmap.createBitmap(340, 440, Bitmap.Config.ARGB_8888)))
+            v.drawSpray(Canvas(bmp).apply { translate(0f, above.toFloat()) })
+            return bmp
+        }
+        fun Bitmap.painted(rows: IntRange) = rows.any { y -> (0 until width).any { x -> getPixel(x, y) != 0 } }
+        assertFalse(spray().painted(0 until 440 + above))
+        v.onVisibilityAggregated(true)
+        v.erupt()
+        repeat(40) { v.engine!!.tick() }
+        v.particlesEnabled = false // publishes what the engine holds now
+        val drawn = spray()
+        assertTrue(drawn.painted(0 until above))
+        assertFalse(drawn.painted(above + 40 until above + 400), "inside the card onDraw shows it, behind the text")
+    }
+
     @Test fun theLoopOnlyRunsWhileShown() {
         val v = view()
         assertFalse(v.animating)

@@ -31,6 +31,7 @@ import com.juice.core.liquid.LiquidFrames
 import com.juice.core.liquid.LiquidQuality
 import com.juice.core.liquid.LiquidSim
 import com.juice.core.liquid.ScreenGravity
+import com.juice.core.liquid.Spray
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -45,7 +46,7 @@ import kotlin.random.Random
  * Thirst Reservoir: the juice in the centre card, a particle fluid ([LiquidEngine]) shaded by an AGSL
  * shader. [fill] (the Thirst Meter) sets how much juice there is; it reads the accelerometer while visible,
  * froths when shaken, sloshes on [kick], [touchDown] and friends, and stops its frame loop entirely once
- * the juice has settled. Needs a hardware-accelerated window; on a software canvas it draws plain dots.
+ * the juice has settled. What an [erupt]ion throws out of the card is drawn by [drawSpray], over everything else. Needs a hardware-accelerated window; on a software canvas it draws plain dots.
  *
  * The engine lives on [runner]'s thread: everything that touches it is posted there, and each step is
  * handed to the UI as a [LiquidFrame], so physics never holds up a UI frame. [quality] trades particle size
@@ -106,6 +107,8 @@ class JuiceLiquidView internal constructor(
     internal var engine: LiquidEngine? = null
         private set
     private val frames = LiquidFrames()
+    /** What [onDraw] last drew; [drawSpray] draws the same one, so the two always meet at the rim. */
+    private var drawn: LiquidFrame? = null
 
     private var accent = Color.parseColor("#FFB020")
     private var deep = Color.parseColor("#E8590C")
@@ -117,8 +120,14 @@ class JuiceLiquidView internal constructor(
     /** A layer the size of the field, so the shader runs at that resolution before it is scaled up to the card. */
     private val liquidNode = RenderNode("juice-liquid")
 
+    private val sprayFieldNode = RenderNode("juice-spray-field")
+    private val sprayNode = RenderNode("juice-spray").apply { setUseCompositingLayer(true, null) }
+
     /** Null when the AGSL fails to compile; [onDraw] then draws plain dots. */
-    private val shader: RuntimeShader? = try {
+    private val shader: RuntimeShader? = compile()
+    private val sprayShader: RuntimeShader? by lazy(LazyThreadSafetyMode.NONE) { compile() }
+
+    private fun compile(): RuntimeShader? = try {
         RuntimeShader(LiquidShaders.COMPOSITE)
     } catch (e: RuntimeException) {
         Log.e(TAG, "Liquid shader failed to compile; drawing plain dots", e)
@@ -140,13 +149,13 @@ class JuiceLiquidView internal constructor(
     private val rect = RectF()
     private val clip = Path()
 
-    private val stampBatch = QuadBatch(LiquidSim.CAPACITY, KERNEL_PX.toFloat())
-    private val cellBatch = QuadBatch(LiquidSim.CAPACITY * 3, CELL_PX.toFloat())
+    private val stampBatch = QuadBatch(LiquidSim.CAPACITY + Spray.CAPACITY, KERNEL_PX.toFloat())
+    private val cellBatch = QuadBatch(CELLS, CELL_PX.toFloat())
 
-    // three foam cells per particle, with fixed offsets and sizes
-    private val cellOx = FloatArray(LiquidSim.CAPACITY * 3)
-    private val cellOy = FloatArray(LiquidSim.CAPACITY * 3)
-    private val cellSize = FloatArray(LiquidSim.CAPACITY * 3)
+    // three foam cells per particle and per drop of spray, with fixed offsets and sizes
+    private val cellOx = FloatArray(CELLS)
+    private val cellOy = FloatArray(CELLS)
+    private val cellSize = FloatArray(CELLS)
 
     init {
         val r = Random(7)
@@ -226,7 +235,11 @@ class JuiceLiquidView internal constructor(
     @Volatile var shake = 0f
         private set
 
-    /** The geyser's burst: heaves the juice up and froths it. */
+    /** Whether an eruption is under way or its spray is still in the air, as of the last step. Any thread may read it. */
+    @Volatile var erupting = false
+        private set
+
+    /** The geyser's burst: shoots all the juice out of the top of the card; the host draws what leaves it with [drawSpray]. */
     fun erupt() = onEngine { it.erupt(ERUPT_STRENGTH); startLoop() }
 
     /** A finger on the card at ([x], [y]), both 0..1 across the view. */
@@ -310,6 +323,7 @@ class JuiceLiquidView internal constructor(
             while (accumulatorMs >= STEP_MS && steps < 3) { changed = e.tick() or changed; accumulatorMs -= STEP_MS; steps++ }
             if (steps > 0) stats.stepped(steps, System.nanoTime() - t0, e.sim.count)
             if (steps == 3) accumulatorMs = 0f
+            erupting = e.erupting
             if (changed) publish(e)
             shake = if (e.sleeping) 0f else e.froth.shake
             if (e.sleeping) { running = false; lastNanos = 0L; accumulatorMs = 0f }
@@ -387,6 +401,7 @@ class JuiceLiquidView internal constructor(
     // ---------- drawing (UI thread, from the newest frame) ----------
     override fun onDraw(canvas: Canvas) {
         val f = frames.latest()
+        drawn = f
         val composite = shader
         if (composite == null || !canvas.isHardwareAccelerated) { drawFallback(canvas, f); return }
         val t0 = System.nanoTime()
@@ -394,28 +409,16 @@ class JuiceLiquidView internal constructor(
         val scale = density * fs
 
         // 1. every particle into the field in one draw (additive: R juice, G speed, B foam)
-        stampBatch.clear()
-        val kernelDp = KERNEL_DP * f.h / LAB_H
-        for (i in 0 until f.count) {
-            val foam = f.foam[i]; val juice = 1f - foam
-            val rad = kernelDp * (1f + 0.35f * foam)
-            val r = (0.3f * juice * 255f).roundToInt()
-            val g = (min(f.speed[i], 5f) * 0.05f * juice * 255f).roundToInt()
-            val b = (0.5f * foam * 255f).roundToInt()
-            stampBatch.add(f.x[i], f.y[i], rad, Color.rgb(r, g, b))
-        }
+        stampParticles(f, Float.MAX_VALUE)
         val rc = fieldNode.beginRecording()
         rc.scale(scale, scale)
         stampBatch.draw(rc, stamp)
         fieldNode.endRecording()
 
         // 2. threshold and shade with AGSL, at the field's resolution
-        if (shaderDirty) {
-            composite.setFloatUniform("size", fieldNode.width.toFloat(), fieldNode.height.toFloat())
-            composite.setFloatUniform("px", scale)
-            composite.setFloatUniform("corner", glassCornerDp)
-            setColor(composite, "acc", accent); setColor(composite, "deep", deep); setColor(composite, "cream", cream)
-            fieldNode.setRenderEffect(RenderEffect.createRuntimeShaderEffect(composite, "field"))
+        if (shaderDirty || f.loose != shadedLoose) {
+            shade(composite, fieldNode, scale, f.loose)
+            shadedLoose = f.loose
             shaderDirty = false
         }
         val lc = liquidNode.beginRecording()
@@ -435,20 +438,105 @@ class JuiceLiquidView internal constructor(
         stats.drew(System.nanoTime() - t0, quality)
     }
 
-    private fun drawFroth(canvas: Canvas, f: LiquidFrame) {
-        // 3. foam cells riding on foam particles, in one draw
-        cellBatch.clear()
+    private var shadedLoose = 0f
+
+    private fun shade(composite: RuntimeShader, node: RenderNode, scale: Float, loose: Float) {
+        composite.setFloatUniform("size", node.width.toFloat(), node.height.toFloat())
+        composite.setFloatUniform("px", scale)
+        composite.setFloatUniform("corner", glassCornerDp)
+        composite.setFloatUniform("loose", loose)
+        setColor(composite, "acc", accent); setColor(composite, "deep", deep); setColor(composite, "cream", cream)
+        node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(composite, "field"))
+    }
+
+    /** Stamps the juice above [below] (dp from the card's top) and every drop of spray into the field's batch. */
+    private fun stampParticles(f: LiquidFrame, below: Float) {
+        stampBatch.clear()
+        val kernelDp = KERNEL_DP * f.h / LAB_H
         for (i in 0 until f.count) {
-            val foam = f.foam[i]
-            if (foam < 0.12f) continue
-            val a = (smooth(0.12f, 0.5f, foam) * 255f).roundToInt()
-            val grow = 0.55f + 0.45f * foam
-            for (k in 0 until 3) {
-                val c = i * 3 + k
-                cellBatch.add(f.x[i] + cellOx[c], f.y[i] + cellOy[c], cellSize[c] * grow * 0.5f, Color.argb(a, 255, 255, 255))
-            }
+            if (f.y[i] > below) continue
+            val foam = f.foam[i]; val juice = 1f - foam
+            val rad = kernelDp * (1f + 0.35f * foam)
+            val r = (0.3f * juice * 255f).roundToInt()
+            val g = (min(f.speed[i], 5f) * 0.05f * juice * 255f).roundToInt()
+            val b = (0.5f * foam * 255f).roundToInt()
+            stampBatch.add(f.x[i], f.y[i], rad, Color.rgb(r, g, b))
         }
+        for (i in 0 until f.drops) {
+            val foam = f.dropFoam[i]; val juice = 1f - foam
+            val color = Color.rgb((0.45f * juice * 255f).roundToInt(), (0.1f * juice * 255f).roundToInt(), (0.5f * foam * 255f).roundToInt())
+            stampBatch.add(f.dropX[i], f.dropY[i], f.dropR[i] * DROP_KERNEL, color)
+        }
+    }
+
+    /**
+     * Draws what an eruption has thrown out of the card, on a canvas with its origin at this view's top-left
+     * corner and room to draw over the whole window. Inside the card's outline [onDraw] shows the spray, behind the
+     * text. Both fields hold the juice and the spray around the rim, so the liquid runs across it without a seam.
+     */
+    fun drawSpray(canvas: Canvas) {
+        val f = drawn ?: return
+        if (f.drops == 0) return
+        canvas.save()
+        canvas.clipOutPath(clip)
+        val composite = sprayShader
+        val root = rootView
+        if (composite == null || !canvas.isHardwareAccelerated || root.width == 0 || root.height == 0) {
+            speck.color = withAlpha(accent, 0.9f)
+            for (i in 0 until f.drops) canvas.drawCircle(f.dropX[i] * density, f.dropY[i] * density, f.dropR[i] * density, speck)
+            canvas.restore()
+            return
+        }
+        getLocationInWindow(origin)
+        val left = origin[0].toFloat(); val top = origin[1].toFloat()
+        val fw = ceil(root.width * SPRAY_SCALE).toInt(); val fh = ceil(root.height * SPRAY_SCALE).toInt()
+        val scale = density * SPRAY_SCALE
+        sprayFieldNode.setPosition(0, 0, fw, fh)
+        sprayNode.setPosition(0, 0, fw, fh)
+        stampParticles(f, RIM_DP)
+        val rc = sprayFieldNode.beginRecording()
+        rc.scale(scale, scale)
+        rc.translate(left / density, top / density)
+        stampBatch.draw(rc, stamp)
+        sprayFieldNode.endRecording()
+        shade(composite, sprayFieldNode, scale, f.loose)
+        val lc = sprayNode.beginRecording()
+        lc.drawRenderNode(sprayFieldNode)
+        sprayNode.endRecording()
+
+        canvas.save()
+        canvas.translate(-left, -top)
+        canvas.scale(1f / SPRAY_SCALE, 1f / SPRAY_SCALE)
+        canvas.drawRenderNode(sprayNode)
+        canvas.restore()
+        canvas.scale(density, density)
+        if (f.froth) drawCells(canvas, f, RIM_DP)
+        canvas.restore()
+    }
+
+    private val origin = IntArray(2)
+
+    /** Foam cells riding on the foam above [below] and on the spray, in one draw. */
+    private fun drawCells(canvas: Canvas, f: LiquidFrame, below: Float) {
+        cellBatch.clear()
+        for (i in 0 until f.count) if (f.y[i] <= below) addCells(i, f.x[i], f.y[i], f.foam[i], 1f)
+        for (i in 0 until f.drops) addCells(LiquidSim.CAPACITY + i, f.dropX[i], f.dropY[i], f.dropFoam[i], f.dropR[i] / CELL_DROP_DP)
         cellBatch.draw(canvas, cells)
+    }
+
+    private fun addCells(i: Int, x: Float, y: Float, foam: Float, size: Float) {
+        if (foam < 0.12f) return
+        val a = (smooth(0.12f, 0.5f, foam) * 255f).roundToInt()
+        val grow = (0.55f + 0.45f * foam) * size
+        for (k in 0 until 3) {
+            val c = i * 3 + k
+            cellBatch.add(x + cellOx[c] * size, y + cellOy[c] * size, cellSize[c] * grow * 0.5f, Color.argb(a, 255, 255, 255))
+        }
+    }
+
+    private fun drawFroth(canvas: Canvas, f: LiquidFrame) {
+        // 3. foam cells riding on foam particles
+        drawCells(canvas, f, Float.MAX_VALUE)
         // 4. rising bubbles
         sprite.alpha = 255
         for (k in 0 until f.bubbles) {
@@ -548,6 +636,16 @@ class JuiceLiquidView internal constructor(
         const val LAB_H = 26f
         const val KERNEL_PX = 64
         const val CELL_PX = 48
+        /** Three foam cells for each particle in the card and each drop of spray. */
+        const val CELLS = (LiquidSim.CAPACITY + Spray.CAPACITY) * 3
+        /** The spray covers the whole window, so it is shaded at a lower resolution than the card. */
+        const val SPRAY_SCALE = 0.4f
+        /** Juice this close to the rim (dp from the card's top) counts for the spray's field too. */
+        const val RIM_DP = 45f
+        /** A drop's stamp, as a multiple of its radius: the field's threshold cuts it back to about that radius. */
+        const val DROP_KERNEL = 2.1f
+        /** The drop radius at which its foam cells are as big as those in the card. */
+        const val CELL_DROP_DP = 11f
         const val FALLBACK_DOT_DP = 6f
         const val SATIATED_FILL = 0.75f
         /** Chance per frame of a bubble rising on its own while Satiated. */

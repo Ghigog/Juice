@@ -24,8 +24,17 @@ class LiquidFrame {
     val popX = FloatArray(MAX_POPS); val popY = FloatArray(MAX_POPS); val popR = FloatArray(MAX_POPS)
     val popT = FloatArray(MAX_POPS); val popDir = FloatArray(MAX_POPS)
 
+    /** The juice in the air during an eruption; see [Spray]. */
+    var drops = 0; private set
+    val dropX = FloatArray(Spray.CAPACITY); val dropY = FloatArray(Spray.CAPACITY)
+    val dropR = FloatArray(Spray.CAPACITY); val dropFoam = FloatArray(Spray.CAPACITY)
+
+    /** See [LiquidEngine.loose]. */
+    var loose = 0f; private set
+
     fun copyFrom(e: LiquidEngine) {
         val sim = e.sim
+        loose = e.loose
         count = sim.count; h = sim.p.h; froth = e.frothEnabled
         System.arraycopy(sim.x, 0, x, 0, count); System.arraycopy(sim.y, 0, y, 0, count)
         System.arraycopy(sim.foam, 0, foam, 0, count)
@@ -37,6 +46,11 @@ class LiquidFrame {
             bubbleX[k] = fr.bubbleX(b); bubbleY[k] = fr.bubbleY(b); bubbleR[k] = b.r
             bubbleAge[k] = b.age.toFloat(); bubblePh[k] = b.ph; bubbleAng[k] = b.ang; bubbleStretch[k] = b.stretch
         }
+        val sp = e.spray
+        drops = sp.count
+        System.arraycopy(sp.x, 0, dropX, 0, drops); System.arraycopy(sp.y, 0, dropY, 0, drops)
+        System.arraycopy(sp.foam, 0, dropFoam, 0, drops)
+        for (i in 0 until drops) dropR[i] = sp.size(i)
         pops = min(fr.pops.size, MAX_POPS)
         for (k in 0 until pops) {
             val p = fr.pops[k]

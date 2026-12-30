@@ -60,6 +60,9 @@ class LiquidSim(width: Float, height: Float, private val random: Random = Random
     private var cellCount = IntArray(0); private var cellStart = IntArray(0); private var fillPos = IntArray(0)
     private var wnx = 0f; private var wny = 0f
 
+    /** Takes the lid off: juice can leave through the top of the glass, between its straight sides. */
+    var openTop = false
+
     init { resizeGrid() }
 
     private fun resizeGrid() {
@@ -126,7 +129,7 @@ class LiquidSim(width: Float, height: Float, private val random: Random = Random
     /** Keeps particle [i] inside the rounded glass. Returns its distance to the glass. */
     private fun bounds(i: Int): Float {
         val l = p.inset; val t = p.inset; val r = width - p.inset; val b = height - p.inset; val cr = p.corner
-        val cx = min(max(x[i], l + cr), r - cr); val cy = min(max(y[i], t + cr), b - cr)
+        val cx = min(max(x[i], l + cr), r - cr); val cy = min(if (openTop) y[i] else max(y[i], t + cr), b - cr)
         val dx = x[i] - cx; val dy = y[i] - cy; val d = sqrt(dx * dx + dy * dy)
         if (d > 1e-6f) { wnx = dx / d; wny = dy / d } else { wnx = 0f; wny = 0f }
         if (d > cr) { x[i] = cx + dx / d * cr; y[i] = cy + dy / d * cr; return 0f }
@@ -258,10 +261,15 @@ class LiquidSim(width: Float, height: Float, private val random: Random = Random
         repeat(min(n, count)) {
             var top = 0; var best = Float.MAX_VALUE
             for (i in 0 until count) { val d = x[i] * gx + y[i] * gy; if (d < best) { best = d; top = i } }
-            val last = --count
-            x[top] = x[last]; y[top] = y[last]; px[top] = px[last]; py[top] = py[last]
-            vx[top] = vx[last]; vy[top] = vy[last]; foam[top] = foam[last]; rho[top] = rho[last]; wall[top] = wall[last]
+            remove(top)
         }
+    }
+
+    /** Removes particle [i]; the last one takes its place. */
+    fun remove(i: Int) {
+        val last = --count
+        x[i] = x[last]; y[i] = y[last]; px[i] = px[last]; py[i] = py[last]
+        vx[i] = vx[last]; vy[i] = vy[last]; foam[i] = foam[last]; rho[i] = rho[last]; wall[i] = wall[last]
     }
 
     /** Adds ([dvx], [dvy]) dp per frame to every particle, e.g. a slosh. */

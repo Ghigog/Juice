@@ -1,23 +1,22 @@
 package com.juice.core.liquid
 
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class GeyserTest {
-    private fun armed(seed: Int = 1) = Geyser(Random(seed)).apply { armed = true }
+    private fun armed() = Geyser().apply { armed = true }
 
     /** Steps [frames] frames at [shake]; returns how many of them burst. */
-    private fun Geyser.run(frames: Int, shake: Float = 0f): Int {
+    private fun Geyser.run(frames: Int, shake: Float = 0f, spraying: Boolean = false): Int {
         var bursts = 0
-        repeat(frames) { if (step(shake, 300f)) bursts++ }
+        repeat(frames) { if (step(shake, spraying)) bursts++ }
         return bursts
     }
 
     @Test fun anUnarmedGeyserIgnoresShaking() {
-        val g = Geyser(Random(1))
+        val g = Geyser()
         assertEquals(0, g.run(600, shake = 3f))
         assertEquals(0f, g.pressure)
         assertFalse(g.prompting)
@@ -36,54 +35,81 @@ class GeyserTest {
         assertEquals(0f, g.pressure)
     }
 
-    @Test fun hardShakingBurstsOnceAndSpraysOutOfTheTop() {
+    @Test fun thePromptGoesAsSoonAsThePhoneIsShaken() {
         val g = armed()
-        assertEquals(0, g.run(60, shake = 3f))
+        g.run(1, shake = 1f)
+        assertFalse(g.prompting)
+        g.run(200)
+        assertTrue(g.prompting, "shaking stopped before the burst, so it asks again")
+    }
+
+    @Test fun hardShakingBurstsOnce() {
+        val g = armed()
+        assertEquals(0, g.run(30, shake = 3f))
         assertEquals(Geyser.Phase.BUILDING, g.phase)
         assertTrue(g.pressure in 0.3f..0.9f)
-        assertEquals(1, g.run(120, shake = 3f))
+        assertFalse(g.erupting)
+        assertEquals(1, g.run(60, shake = 3f))
         assertEquals(Geyser.Phase.SPURTING, g.phase)
+        assertTrue(g.erupting)
         assertFalse(g.prompting)
-        g.run(5)
-        assertTrue(g.drops.isNotEmpty())
-        assertTrue(g.drops.all { it.y < 0f }, "drops leave through the top")
     }
 
     @Test fun stoppingLetsThePressureLeakAway() {
         val g = armed()
-        g.run(60, shake = 3f)
-        g.run(600)
+        g.run(30, shake = 3f)
+        g.run(200)
         assertEquals(0f, g.pressure)
         assertEquals(Geyser.Phase.IDLE, g.phase)
     }
 
-    @Test fun afterTheSpurtItSettlesAndCanBeShakenAgain() {
+    @Test fun aGeyserLeftArmedSettlesAndCanBeShakenAgain() {
         val g = armed()
-        g.run(200, shake = 3f)
-        g.run(400)
-        assertEquals(Geyser.Phase.IDLE, g.phase)
-        assertTrue(g.drops.isEmpty())
+        g.run(90, shake = 3f)
+        g.run(300)
         assertTrue(g.prompting)
-        assertEquals(1, g.run(200, shake = 3f))
+        assertEquals(1, g.run(90, shake = 3f))
     }
 
-    @Test fun droppingBelowFullStopsThePromptAndLetsDropsLand() {
+    @Test fun droppingBelowFullWhileBuildingLetsThePressureOut() {
         val g = armed()
-        g.run(200, shake = 3f)
-        assertTrue(g.drops.isNotEmpty())
+        g.run(30, shake = 3f)
         g.armed = false
         assertFalse(g.prompting)
         assertEquals(0f, g.pressure)
-        assertEquals(0, g.run(400, shake = 3f))
-        assertTrue(g.drops.isEmpty())
-        assertEquals(Geyser.Phase.IDLE, g.phase)
         assertFalse(g.busy)
     }
 
-    @Test fun theSameSeedSpraysTheSameDrops() {
-        val a = armed(7); val b = armed(7)
-        a.run(200, shake = 3f); b.run(200, shake = 3f)
-        assertEquals(a.drops.size, b.drops.size)
-        assertEquals(a.drops.map { it.x to it.y }, b.drops.map { it.x to it.y })
+    @Test fun emptyingTheMeterOnTheBurstDoesNotCutTheEruptionShort() {
+        val g = armed()
+        assertEquals(1, g.run(65, shake = 3f))
+        g.armed = false
+        assertEquals(0, g.run(LiquidEngine.VENT_FRAMES / 2, shake = 3f, spraying = true))
+        assertEquals(Geyser.Phase.SPURTING, g.phase)
+        g.run(LiquidEngine.VENT_FRAMES, shake = 3f, spraying = true)
+        assertEquals(Geyser.Phase.SETTLING, g.phase)
+        g.run(1)
+        assertFalse(g.prompting)
+        assertFalse(g.busy)
+    }
+
+    @Test fun sprayThatNeverEndsDoesNotKeepItGoing() {
+        val g = armed()
+        g.run(65, shake = 3f)
+        g.armed = false
+        g.run(LiquidEngine.VENT_FRAMES + Geyser.SETTLE_FRAMES + 10, spraying = true)
+        assertFalse(g.busy)
+        assertEquals(0f, g.rumble)
+    }
+
+    @Test fun thePhoneBuzzesFromTheFirstShakeUntilTheLastDrop() {
+        val g = armed()
+        assertEquals(0f, g.rumble)
+        repeat(58) { g.step(3f, false); assertTrue(g.rumble > 0f) }
+        assertEquals(1f, g.rumble)
+        g.armed = false
+        repeat(LiquidEngine.VENT_FRAMES + 60) { g.step(0f, true); assertTrue(g.rumble > 0f) }
+        g.step(0f, false)
+        assertEquals(0f, g.rumble)
     }
 }

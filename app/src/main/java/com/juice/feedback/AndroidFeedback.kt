@@ -13,6 +13,7 @@ import com.juice.feedback.SoundSet
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
+import kotlin.math.roundToInt
 
 /**
  * SoundPool mixer over synthesized samples: each flavour's cues are rendered once into the cache
@@ -93,5 +94,9 @@ class VibratorOutput(context: Context) : HapticOutput {
             Haptic.REJECT -> VibrationEffect.createWaveform(longArrayOf(0, 10, 30, 10), intArrayOf(0, 120, 0, 120), -1)
         }
         vibrator.vibrate(effect)
+    }
+
+    override fun rumble(strength: Float) {
+        vibrator.vibrate(VibrationEffect.createOneShot(RUMBLE_MILLIS, (strength * 255).roundToInt().coerceIn(1, 255)))
     }
 }

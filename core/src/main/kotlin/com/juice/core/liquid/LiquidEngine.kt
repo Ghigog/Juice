@@ -2,8 +2,10 @@ package com.juice.core.liquid
 
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.random.Random
 
 /**
@@ -20,6 +22,9 @@ import kotlin.random.Random
 class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random = Random.Default) {
     val sim = LiquidSim(widthDp, heightDp, random)
     val froth = Froth(sim, random)
+
+    /** The juice an eruption has thrown out of the top, still in the air. */
+    val spray = Spray(random)
 
     /** Gravity in g, screen axes (x right, y down). z is into the screen. Set from the accelerometer. */
     var gx = 0f; private set
@@ -48,6 +53,19 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
     /** Particles still to stream in. */
     var pending = 0; private set
 
+    /** Frames left of an eruption, a few more if there is still juice to come: until then the juice blows out of the top, down to [ventTo] particles. */
+    private var ventFrames = 0
+    private var ventTo = 0
+    /** Juice in the glass when the eruption began. */
+    private var ventFrom = 0
+    private var overtime = 0
+
+    /** True until an eruption is over and the last of its spray is gone. */
+    val erupting: Boolean get() = ventFrames > 0 || spray.count > 0
+
+    /** How far an eruption has let the juice loose, 0 to 1: rises over its first moments, back to 0 once it is over. */
+    val loose: Float get() = if (erupting) min(1f, (VENT_FRAMES - ventFrames) / LOOSEN_FRAMES) else 0f
+
     fun setGravity(x: Float, y: Float, z: Float) { rawGx = x; rawGy = y; rawGz = z; applyGravity() }
 
     private fun applyGravity() {
@@ -60,7 +78,7 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
     /** Fills the glass with [particles] at once, already resting (a slab on the low side, or a disc when lying flat). */
     fun pour(particles: Int) {
         val flat = hypot(gx, gy) < 0.12f
-        sim.fill(particles, centre = flat); froth.reset(); pending = 0; wake()
+        sim.fill(particles, centre = flat); froth.reset(); pending = 0; ventFrames = 0; sim.openTop = false; wake()
     }
 
     /** Fills the glass to [fill] (0 to 1) at once. */
@@ -76,9 +94,10 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
         fill(fill)
     }
 
-    /** Streams juice in, or drains it from the surface, until there are [particles]. */
+    /** Streams juice in, or drains it from the surface, until there are [particles]; during an eruption, once that is over. */
     fun pourTo(particles: Int) {
         val target = particles.coerceIn(0, LiquidSim.CAPACITY)
+        if (ventFrames > 0) { ventTo = target; return }
         if (target < sim.count) {
             val (nx, ny) = down()
             sim.removeTop(sim.count - target, nx, ny)
@@ -122,13 +141,64 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
         froth.agitate(amount); wake()
     }
 
-    /** Heaves the juice up against gravity and froths it hard: the geyser's burst. Nothing under reduce motion. */
+    /**
+     * The geyser's burst: heaves the juice up against gravity, froths it hard and blows all of it out of the top
+     * over [VENT_FRAMES], into [spray]. Nothing under reduce motion.
+     */
     fun erupt(strength: Float) {
         if (!motion) return
         val (nx, ny) = down()
         sim.impulse(-nx * strength, -ny * strength)
         if (frothEnabled) froth.agitate(3f)
+        pending = 0; ventTo = 0; ventFrom = sim.count; ventFrames = VENT_FRAMES; sim.openTop = true
         wake()
+    }
+
+    /**
+     * One frame of an eruption, before the sim steps: a jet drives the juice in the middle of the glass up through
+     * the open top in a column, faster and frothier the higher it gets, while the rest sinks and is drawn in at its
+     * foot. It comes in gushes and weakens as the glass empties.
+     */
+    private fun jet() {
+        if (ventFrames == 0) return
+        val t = 1f - ventFrames.toFloat() / VENT_FRAMES
+        // Behind on emptying the glass, the jet reaches wider and lifts the juice at the bottom harder, so none is left over.
+        val left = (sim.count - ventTo).toFloat() / max(1, ventFrom)
+        val late = ((left - (1f - t / 0.9f).coerceIn(0f, 1f)) * CATCH_UP).coerceIn(0f, 1f)
+        val cx = sim.width / 2
+        val opening = max(0f, 1f - t / 0.2f); val closing = max(0f, (t - 0.8f) / 0.2f)
+        val half = sim.width * (JET_HALF_WIDTH + 0.12f * opening + 0.35f * max(closing, late * t))
+        val gush = 1f + 0.18f * sin(ventFrames * GUSH_RATE)
+        val speed = JET_SPEED * (1f - 0.4f * t) * gush
+        // The column snakes a little, so it does not look like a pipe.
+        val sway = sim.width * 0.02f
+        for (i in 0 until sim.count) {
+            val dx = (sim.x[i] - cx - sway * sin(sim.y[i] * 0.02f + ventFrames * 0.23f)) / half
+            if (abs(dx) < 1f) {
+                val up = (1f - sim.y[i] / sim.height).coerceIn(0f, 1f)
+                sim.vy[i] += (-speed * (0.3f + 0.7f * max(late, min(1f, up * 2f))) * (1f - 0.45f * dx * dx) - sim.vy[i]) * JET_GRIP
+                sim.vx[i] -= dx * JET_PULL
+                if (frothEnabled && random.nextFloat() < up * up * JET_FROTH) sim.foam[i] = min(1f, sim.foam[i] + 0.3f)
+            } else sim.vx[i] -= (if (dx > 0f) 1f else -1f) * INFLOW * (1f + 2f * late)
+        }
+        if (frothEnabled) froth.agitate(VENT_FROTH)
+    }
+
+    /** After the sim has stepped: what passed the mouth of the glass becomes [spray]. */
+    private fun vent() {
+        spray.step()
+        if (ventFrames == 0) return
+        var i = 0
+        while (i < sim.count) {
+            if (sim.y[i] < MOUTH && sim.count > ventTo) {
+                spray.launch(sim.x[i], sim.y[i], sim.vx[i], min(sim.vy[i], -1f), sim.foam[i])
+                sim.remove(i)
+            } else i++
+        }
+        // The last of the juice is let out before the lid goes back on, rather than vanishing.
+        overtime = if (ventFrames == 1 && sim.count > ventTo) overtime + 1 else 0
+        if (overtime in 1..MAX_OVERTIME) return
+        if (--ventFrames == 0) { sim.openTop = false; pourTo(ventTo) }
     }
 
     fun wake() { sleeping = false; calmFrames = 0; idleFrames = 0 }
@@ -139,9 +209,10 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
         if (sleeping) {
             if (wantsToWake() || fingerDown || froth.agitation > 0.02f || pending > 0) wake() else return false
         }
-        if (hypot(gx - inputGx, gy - inputGy) > 0.04f || fingerDown || pending > 0) {
+        if (hypot(gx - inputGx, gy - inputGy) > 0.04f || fingerDown || pending > 0 || erupting) {
             inputGx = gx; inputGy = gy; idleFrames = 0
         } else idleFrames++
+        jet()
         stream()
         var fdx = 0f; var fdy = 0f; var fr = 0f
         if (fingerDown) {
@@ -150,13 +221,14 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
             fx = ftx; fy = fty
         }
         sim.step(gx, gy, gz, fx, fy, fdx, fdy, fr, if (frothEnabled) froth.jitter else 0f)
+        vent()
         if (frothEnabled) froth.afterStep(gx, gy)
 
         var sum = 0f
         for (i in 0 until sim.count) sum += abs(sim.vx[i]) + abs(sim.vy[i])
         val mean = if (sim.count > 0) sum / sim.count else 0f
         val frothing = frothEnabled && froth.busy
-        if (mean < 0.12f && !fingerDown && !frothing && pending == 0) calmFrames++ else calmFrames = 0
+        if (mean < 0.12f && !fingerDown && !frothing && pending == 0 && !erupting) calmFrames++ else calmFrames = 0
         // Shallow juice must level out before it sleeps, or a tilt leaves a wedge frozen mid-flow; a long backstop still sleeps it.
         val deep = froth.sparkle > 0f || sim.count * (sim.p.h / REFERENCE_H) * (sim.p.h / REFERENCE_H) > DEEP_PARTICLES
         val idle = idleFrames > (if (deep) IDLE_FRAMES else SHALLOW_IDLE_FRAMES) && froth.agitation < 0.02f
@@ -205,6 +277,27 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
         const val POUR_PER_FRAME = 3
         const val POUR_WIDTH = 22f
         const val POUR_SPEED = 2.5f
+        /** Two and a half seconds for an eruption to empty the glass. */
+        const val VENT_FRAMES = 150
+        /** dp per frame the jet leaves the glass at, before it weakens: enough to clear the top of the screen. */
+        const val JET_SPEED = 15f
+        /** Half the column's width, as a share of the glass's. */
+        const val JET_HALF_WIDTH = 0.15f
+        /** How fast juice in the jet takes on its speed, per frame. */
+        const val JET_GRIP = 0.3f
+        /** dp per frame squared holding the column together, and drawing the rest of the juice to its foot. */
+        const val JET_PULL = 0.9f
+        const val INFLOW = 0.22f
+        /** Chance per frame that juice in the jet froths up, once at the rim. */
+        const val JET_FROTH = 0.12f
+        const val GUSH_RATE = 0.3f
+        /** Juice above this has left the glass; a little below the rim, so the spray overlaps the column it comes from. */
+        const val MOUTH = 14f
+        const val CATCH_UP = 4f
+        /** Frames an eruption may run over to let the last of the juice out. */
+        const val MAX_OVERTIME = 90
+        const val LOOSEN_FRAMES = 24f
+        const val VENT_FROTH = 0.1f
         const val KICK_SCALE = 0.5f
         const val KICK_FROTH = 0.04f
 

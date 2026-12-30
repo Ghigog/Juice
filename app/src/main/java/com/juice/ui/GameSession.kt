@@ -127,6 +127,12 @@ class GameSession(
         return completion.completion.earned
     }
 
+    /** The full meter was shaken until it burst: [categoryId]'s meter starts again from 0. Its Juice, and so the level, stays. */
+    fun burst(categoryId: String) {
+        all = all.emptyMeter(categoryId)
+        persist()
+    }
+
     /** Reverts the latest completion's Juice and fill, on the category that earned it. */
     fun undo() {
         val completion = undoStack.removeLastOrNull() ?: return

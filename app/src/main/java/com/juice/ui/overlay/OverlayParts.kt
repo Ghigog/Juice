@@ -1,5 +1,6 @@
 package com.juice.ui.overlay
 
+import android.graphics.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -120,8 +121,14 @@ class OverlayActions(
     val recapItems: suspend (since: Instant) -> List<Item> = { emptyList() },
     /** How hard the phone is being shaken right now, 0 to 3; read every frame while the meter is full. */
     val shake: () -> Float = { 0f },
-    /** The full meter's juice was shaken until it burst; heaves the reservoir. */
+    /** The full meter's juice was shaken until it burst; empties the meter and the reservoir. */
     val onErupt: () -> Unit = {},
+    /** True while an eruption's juice is still coming out or in the air. */
+    val spraying: () -> Boolean = { false },
+    /** Draws that juice where it is outside the centre card, on a canvas with its origin at the card's top-left corner. */
+    val drawSpray: (Canvas) -> Unit = {},
+    /** Buzzes the phone at this strength (0..1) for a moment; called again and again while the juice builds and sprays. */
+    val rumble: (strength: Float) -> Unit = {},
     /** The saved Groq key in its masked form (`abcd…1234`); null when none is saved. The full key is never exposed. */
     val groqKeyMasked: StateFlow<String?> = MutableStateFlow(null),
     /** Saves the pasted key and checks it off the main thread; [onChecked] gets the result on the main thread. */

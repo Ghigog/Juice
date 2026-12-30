@@ -13,6 +13,7 @@ uniform shader field;
 uniform float2 size;     // view size in px
 uniform float px;        // px per dp
 uniform float corner;    // glass corner radius in dp
+uniform float loose;     // 1 for juice in the air: no glass around it, and solid enough to read as drops; 0 in the glass
 uniform float3 acc;      // flavour accent
 uniform float3 deep;     // flavour deep tone
 uniform float3 cream;
@@ -38,7 +39,7 @@ half4 main(float2 p) {
     float cr = corner * px;
     float2 q = abs(p - size * 0.5) - (size * 0.5 - cr);
     float wd = -(length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - cr) / px;
-    float wallFade = smoothstep(4.0, 20.0, wd);
+    float wallFade = max(smoothstep(4.0, 20.0, wd), loose);
     tb += (1.0 - wallFade) * 0.15 * step(th, t);
 
     float G = 8.0 * px;
@@ -55,10 +56,12 @@ half4 main(float2 p) {
     float3 body = mix(acc, deep, depth * 0.55);
     float rim = (1.0 - smoothstep(th, th + 0.07, tb)) * wallFade;
     float churn = smoothstep(0.04, 0.3, float(s.g));
-    float3 liquid = body * (0.78 + 0.3 * diff) + cream * (rim * 0.4 + churn * 0.18) + float3(spec * 0.6);
+    float light = rim * 0.4 + churn * 0.18;
+    // Added light turns thin juice yellow, and green over a dark screen, so in the air it is mixed in instead.
+    float3 liquid = mix(body * (0.78 + 0.3 * diff) + cream * light, mix(body * (0.84 + 0.22 * diff), cream, light * 0.7), loose) + float3(spec * 0.6);
     float3 froth = mix(cream, acc, 0.22) * (0.86 + 0.18 * diff) + float3(spec * 0.15);
     float3 col = min(mix(liquid, froth, ff), float3(1.0));
-    float a = e * mix(mix(0.7, 0.94, depth), 0.97, ff);
+    float a = e * mix(mix(mix(0.7, 0.96, loose), mix(0.94, 0.96, loose), depth), 0.97, ff);
     return half4(half3(col * a), half(a));
 }
 """

@@ -72,6 +72,17 @@ class GameSessionTest {
         assertEquals(EconomyState(25, 12.0), store.load()?.economy?.get(Category.MAIN_ID))
     }
 
+    @Test fun aBurstEmptiesTheMeterButKeepsTheJuice() {
+        session.open()
+        repeat(2) { session.complete(ItemType.PROJECT, MAIN) }
+        assertEquals(1f, session.fill(MAIN))
+        val earned = session.state(MAIN).juice
+        session.burst(MAIN)
+        assertEquals(EconomyState(earned, 0.0), session.state(MAIN))
+        assertEquals(Tier.THIRSTY, session.tier(MAIN))
+        assertEquals(EconomyState(earned, 0.0), store.load()?.economy?.get(MAIN))
+    }
+
     @Test fun crossingTheLevelFiveThresholdReportsLevelFive() {
         store.save(CategoryEconomy(states = mapOf(Category.MAIN_ID to EconomyState(juice = Progression.thresholdFor(5) - 1, meter = 50.0))), 0L)
         session.open()

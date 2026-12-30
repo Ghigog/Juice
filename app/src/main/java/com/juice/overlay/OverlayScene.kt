@@ -105,7 +105,14 @@ internal class OverlayScene(
             onTick = session::tick,
             recapItems = repository::recapItems,
             shake = { reservoir.shake },
-            onErupt = reservoir::erupt,
+            onErupt = {
+                // The reservoir first, so the juice blows out of the top instead of vanishing when the meter reads 0.
+                reservoir.erupt()
+                session.burst(shell.category.id)
+            },
+            spraying = { reservoir.erupting },
+            drawSpray = reservoir::drawSpray,
+            rumble = feedback::rumble,
             groqKeyMasked = groqKey.masked,
             onSaveGroqKey = { key, onChecked ->
                 groqKey.save(key, onSaved = { if (!settings().reduceMotion) reservoir.emitParticles(10) }, onChecked = onChecked)

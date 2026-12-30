@@ -9,13 +9,17 @@ class FeedbackPlayerTest {
     private val sounds = mutableListOf<Pair<Cue, Float>>()
     private val greetings = mutableListOf<Int>()
     private val haptics = mutableListOf<Haptic>()
+    private val rumbles = mutableListOf<Float>()
 
     private fun player(settings: FeedbackSettings) = FeedbackPlayer(
         sounds = object : SoundOutput { override fun play(cue: Cue, rate: Float) { sounds += cue to rate }
 
             override fun playGreeting(seed: Int) { greetings += seed }
         },
-        haptics = object : HapticOutput { override fun vibrate(haptic: Haptic) { haptics += haptic } },
+        haptics = object : HapticOutput {
+            override fun vibrate(haptic: Haptic) { haptics += haptic }
+            override fun rumble(strength: Float) { rumbles += strength }
+        },
         settings = { settings },
     )
 
@@ -37,6 +41,13 @@ class FeedbackPlayerTest {
         FeedbackEvent.entries.forEach { p.play(it) }
         assertTrue(haptics.isEmpty())
         assertEquals(FeedbackEvent.entries.size, sounds.size)
+    }
+
+    @Test fun aRumbleBuzzesWithoutASoundAndOnlyWithHapticsOn() {
+        player(FeedbackSettings()).apply { rumble(0.5f); rumble(2f); rumble(0f) }
+        player(FeedbackSettings(hapticsEnabled = false)).rumble(1f)
+        assertEquals(listOf(0.5f, 1f), rumbles)
+        assertTrue(sounds.isEmpty())
     }
 
     @Test fun soundOffStaysSilent() {

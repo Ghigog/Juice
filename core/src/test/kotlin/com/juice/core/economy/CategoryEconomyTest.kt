@@ -33,6 +33,13 @@ class CategoryEconomyTest {
     }
 
     @Test
+    fun emptyingAMeterKeepsItsJuiceAndLeavesTheOthers() {
+        val e = start("main" to EconomyState(500, 100.0), "game ideas" to EconomyState(7, 10.0)).emptyMeter("main")
+        assertEquals(EconomyState(500, 0.0), e["main"])
+        assertEquals(EconomyState(7, 10.0), e["game ideas"])
+    }
+
+    @Test
     fun drainReducesEveryMeter() {
         val e = start("main" to EconomyState(5, 30.0), "game ideas" to EconomyState(7, 10.0)).drain(150.0)
         assertEquals(20.0, e["main"].meter, 1e-9)
