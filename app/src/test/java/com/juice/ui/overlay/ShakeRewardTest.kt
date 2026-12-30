@@ -1,10 +1,14 @@
 package com.juice.ui.overlay
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -60,7 +64,13 @@ class ShakeRewardTest {
             rumble = { rumbles += it }, spraying = { airborne }, drawSpray = { drawn++ },
         )
         compose.mainClock.autoAdvance = false
-        compose.setContent { ShakeReward(Hud(fill = fill), reduceMotion = false, actions, Modifier.size(300.dp)) }
+        lateinit var view: View
+        compose.setContent {
+            view = LocalView.current
+            ShakeReward(Hud(fill = fill), reduceMotion = false, actions, Modifier.size(300.dp))
+        }
+        // The test never draws a frame by itself.
+        fun draw() = compose.runOnUiThread { view.draw(Canvas(Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888))) }
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithTag(TAG_SHAKE_PROMPT).assertExists()
         assertTrue(rumbles.isEmpty())
@@ -69,6 +79,7 @@ class ShakeRewardTest {
         compose.mainClock.advanceTimeBy(300)
         compose.onNodeWithTag(TAG_SHAKE_PROMPT).assertDoesNotExist()
         assertEquals(0, erupted)
+        draw()
         assertEquals(0, drawn)
         assertTrue(rumbles.isNotEmpty())
 
@@ -80,6 +91,7 @@ class ShakeRewardTest {
         val before = rumbles.size
         compose.mainClock.advanceTimeBy(1000)
         assertTrue(rumbles.size >= before + 4)
+        draw()
         assertTrue(drawn > 0)
         airborne = false
         compose.mainClock.advanceTimeBy(3000)
