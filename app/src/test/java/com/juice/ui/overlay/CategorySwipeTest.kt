@@ -1,6 +1,10 @@
 package com.juice.ui.overlay
 
 import android.content.Context
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertTextEquals
@@ -11,6 +15,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.juice.RegisterComposeActivity
@@ -20,13 +25,18 @@ import com.juice.data.CategoryEntity
 import com.juice.data.CategoryRepository
 import com.juice.data.ItemRepository
 import com.juice.data.JuiceDatabase
+import com.juice.ui.liquid.JuiceLiquidView
+import com.juice.ui.liquid.LiquidRunner
 import com.juice.feedback.FeedbackEvent
+import com.juice.overlay.ReservoirHost
 import com.juice.settings.JuiceSettings
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlin.random.Random
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -65,7 +75,7 @@ class CategorySwipeTest {
     @After
     fun tearDown() = db.close()
 
-    private fun show(vararg names: String, reduceMotion: Boolean = true): OverlayShellState {
+    private fun show(vararg names: String, reduceMotion: Boolean = true, reservoir: @Composable (Modifier) -> Unit = { PlainReservoir(Hud(), it) }): OverlayShellState {
         names.forEach { name -> runBlocking { categories.create(name) } }
         val state = OverlayShellState(
             ItemRepository(db.itemDao()), CoroutineScope(Dispatchers.Unconfined), emptyList(),
@@ -75,7 +85,7 @@ class CategorySwipeTest {
             OverlayShell(
                 state, clock = clock, settings = JuiceSettings(reduceMotion = reduceMotion), hud = Hud(),
                 actions = OverlayActions(feedback = { feedback += it }, onScroll = { steps += it }),
-                reservoir = { PlainReservoir(Hud(), it) },
+                reservoir = reservoir,
             )
         }
         compose.waitForIdle()
@@ -152,5 +162,47 @@ class CategorySwipeTest {
         compose.mainClock.autoAdvance = true
         compose.mainClock.advanceTimeBy(5000)
         assertEquals(0, compose.onAllNodesWithText("Only in main", substring = true).fetchSemanticsNodes().size)
+    }
+
+    private fun assertJuiceFillsTheCard(juice: View) {
+        val card = compose.onNodeWithTag(TAG_JUICE_BOX).fetchSemanticsNode().size
+        assertEquals(card.width to card.height, juice.width to juice.height)
+        assertTrue(juice.isAttachedToWindow)
+    }
+
+    @Test
+    fun theOneJuiceViewFillsTheCardOfEveryCategoryItSlidesTo() {
+        // Main has a card, so its centre card shares the row with the carousel; empty Work's takes the whole width.
+        runBlocking { ItemRepository(db.itemDao()).save(Item("m1", ItemType.Note, "Only in main")) }
+        val juice = JuiceLiquidView(ApplicationProvider.getApplicationContext(), Random(1), LiquidRunner.immediate).apply { sloshEnabled = false }
+        val state = show("Work", reduceMotion = false) { ReservoirHost(juice, 0.99f, it) }
+        assertJuiceFillsTheCard(juice)
+        val narrow = juice.width
+        state.nextCategory()
+        compose.mainClock.advanceTimeBy(5000)
+        compose.waitForIdle()
+        assertJuiceFillsTheCard(juice)
+        assertTrue(juice.width > narrow)
+        state.previousCategory()
+        compose.mainClock.advanceTimeBy(5000)
+        compose.waitForIdle()
+        assertJuiceFillsTheCard(juice)
+    }
+
+    @Test
+    fun turningBackMidSlideKeepsTheJuiceInTheCard() {
+        runBlocking { ItemRepository(db.itemDao()).save(Item("m1", ItemType.Note, "Only in main")) }
+        val juice = View(ApplicationProvider.getApplicationContext())
+        val state = show("Work", reduceMotion = false) { modifier ->
+            AndroidView(factory = { juice.also { (it.parent as? ViewGroup)?.removeView(it) } }, modifier = modifier)
+        }
+        compose.mainClock.autoAdvance = false
+        state.nextCategory()
+        repeat(5) { compose.mainClock.advanceTimeByFrame() }
+        state.previousCategory()
+        compose.mainClock.autoAdvance = true
+        compose.mainClock.advanceTimeBy(5000)
+        compose.waitForIdle()
+        assertJuiceFillsTheCard(juice)
     }
 }

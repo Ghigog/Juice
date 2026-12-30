@@ -667,7 +667,9 @@ internal fun CardRow(
                     onDeviceOnly = settings.onDeviceOnly || !groqKeySaved,
                     actions = actions,
                     effects = effects,
-                    reservoir = reservoir,
+                    // The service has one reservoir View. An outgoing card still hosting it would lay it out at its own
+                    // width, leaving the juice covering only part of a wider incoming card.
+                    reservoir = if (live) reservoir else { _ -> },
                     modifier = Modifier.fillMaxSize(),
                     onEditingChange = { editing = it },
                 )
