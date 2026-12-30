@@ -15,6 +15,9 @@ internal interface LiquidRunner {
     fun post(block: () -> Unit)
     /** Asks for [callback] on the physics thread's next vsync. Call from the physics thread. */
     fun postFrame(callback: Choreographer.FrameCallback)
+    /** Asks for [callback] as soon as what is already queued has run, without waiting for a vsync. Call from the physics thread. */
+    fun postFrameNow(callback: Choreographer.FrameCallback)
+    /** Drops [callback], however it was asked for. */
     fun removeFrame(callback: Choreographer.FrameCallback)
     /** The physics thread's handler, for sensor callbacks; null runs them on the main thread. */
     val handler: Handler?
@@ -28,6 +31,7 @@ internal interface LiquidRunner {
         val immediate: LiquidRunner = object : LiquidRunner {
             override fun post(block: () -> Unit) = block()
             override fun postFrame(callback: Choreographer.FrameCallback) = Choreographer.getInstance().postFrameCallback(callback)
+            override fun postFrameNow(callback: Choreographer.FrameCallback) = postFrame(callback)
             override fun removeFrame(callback: Choreographer.FrameCallback) = Choreographer.getInstance().removeFrameCallback(callback)
             override val handler: Handler? = null
         }
@@ -40,5 +44,12 @@ private class ThreadRunner(override val handler: Handler) : LiquidRunner {
         if (Looper.myLooper() == handler.looper) block() else handler.post(block)
     }
     override fun postFrame(callback: Choreographer.FrameCallback) = Choreographer.getInstance().postFrameCallback(callback)
-    override fun removeFrame(callback: Choreographer.FrameCallback) = Choreographer.getInstance().removeFrameCallback(callback)
+    override fun postFrameNow(callback: Choreographer.FrameCallback) {
+        // The callback is its own token, so removeFrame finds it. Frame times are on nanoTime's clock.
+        handler.postDelayed({ callback.doFrame(System.nanoTime()) }, callback, 0L)
+    }
+    override fun removeFrame(callback: Choreographer.FrameCallback) {
+        Choreographer.getInstance().removeFrameCallback(callback)
+        handler.removeCallbacksAndMessages(callback)
+    }
 }

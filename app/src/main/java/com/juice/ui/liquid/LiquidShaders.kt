@@ -29,11 +29,8 @@ half4 main(float2 p) {
     float ff = smoothstep(0.3, 0.65, float(s.b) / max(t, 0.001));
 
     // softened field for shading, so single particles never show as dimples
-    float R = 5.0 * px;
-    float Rd = 3.6 * px;
-    float tb = (t * 4.0
-        + 2.0 * (T(p + float2(R, 0.0)) + T(p - float2(R, 0.0)) + T(p + float2(0.0, R)) + T(p - float2(0.0, R)))
-        + T(p + float2(Rd, Rd)) + T(p + float2(-Rd, Rd)) + T(p + float2(Rd, -Rd)) + T(p + float2(-Rd, -Rd))) / 16.0;
+    float R = 4.0 * px;
+    float tb = (t * 4.0 + 3.0 * (T(p + float2(R, R)) + T(p + float2(-R, R)) + T(p + float2(R, -R)) + T(p + float2(-R, -R)))) / 16.0;
 
     // distance to the glass, in dp
     float cr = corner * px;
