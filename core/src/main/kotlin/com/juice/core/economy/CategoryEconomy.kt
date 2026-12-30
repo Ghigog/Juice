@@ -25,6 +25,9 @@ class CategoryEconomy(
     fun undo(completion: CategoryCompletion): CategoryEconomy =
         with(completion.categoryId, economy.undo(get(completion.categoryId), completion.completion))
 
+    /** Empties [categoryId]'s Thirst Meter; the Juice it earned stays. */
+    fun emptyMeter(categoryId: String): CategoryEconomy = with(categoryId, get(categoryId).copy(meter = 0.0))
+
     fun drain(minutes: Double): CategoryEconomy =
         CategoryEconomy(economy, states.mapValues { (_, state) -> economy.drain(state, minutes) })
 

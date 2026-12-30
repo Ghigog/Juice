@@ -48,6 +48,10 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
     /** Particles still to stream in. */
     var pending = 0; private set
 
+    /** Frames left of an eruption: until then the juice blows out of the top, down to [ventTo] particles. */
+    private var ventFrames = 0
+    private var ventTo = 0
+
     fun setGravity(x: Float, y: Float, z: Float) { rawGx = x; rawGy = y; rawGz = z; applyGravity() }
 
     private fun applyGravity() {
@@ -60,7 +64,7 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
     /** Fills the glass with [particles] at once, already resting (a slab on the low side, or a disc when lying flat). */
     fun pour(particles: Int) {
         val flat = hypot(gx, gy) < 0.12f
-        sim.fill(particles, centre = flat); froth.reset(); pending = 0; wake()
+        sim.fill(particles, centre = flat); froth.reset(); pending = 0; ventFrames = 0; wake()
     }
 
     /** Fills the glass to [fill] (0 to 1) at once. */
@@ -76,9 +80,10 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
         fill(fill)
     }
 
-    /** Streams juice in, or drains it from the surface, until there are [particles]. */
+    /** Streams juice in, or drains it from the surface, until there are [particles]; during an eruption, once that is over. */
     fun pourTo(particles: Int) {
         val target = particles.coerceIn(0, LiquidSim.CAPACITY)
+        if (ventFrames > 0) { ventTo = target; return }
         if (target < sim.count) {
             val (nx, ny) = down()
             sim.removeTop(sim.count - target, nx, ny)
@@ -122,13 +127,28 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
         froth.agitate(amount); wake()
     }
 
-    /** Heaves the juice up against gravity and froths it hard: the geyser's burst. Nothing under reduce motion. */
+    /**
+     * The geyser's burst: heaves the juice up against gravity, froths it hard and blows all of it out of the top
+     * over [VENT_FRAMES]. Nothing under reduce motion.
+     */
     fun erupt(strength: Float) {
         if (!motion) return
         val (nx, ny) = down()
         sim.impulse(-nx * strength, -ny * strength)
         if (frothEnabled) froth.agitate(3f)
+        pending = 0; ventTo = 0; ventFrames = VENT_FRAMES
         wake()
+    }
+
+    /** One frame of an eruption: the juice is pushed up and an even share of what must go leaves from the top. */
+    private fun vent() {
+        if (ventFrames == 0) return
+        val (nx, ny) = down()
+        if (motion) sim.impulse(-nx * VENT_LIFT, -ny * VENT_LIFT)
+        if (frothEnabled) froth.agitate(VENT_FROTH)
+        val excess = sim.count - ventTo
+        if (excess > 0) sim.removeTop((excess + ventFrames - 1) / ventFrames, nx, ny)
+        if (--ventFrames == 0) pourTo(ventTo)
     }
 
     fun wake() { sleeping = false; calmFrames = 0; idleFrames = 0 }
@@ -139,9 +159,10 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
         if (sleeping) {
             if (wantsToWake() || fingerDown || froth.agitation > 0.02f || pending > 0) wake() else return false
         }
-        if (hypot(gx - inputGx, gy - inputGy) > 0.04f || fingerDown || pending > 0) {
+        if (hypot(gx - inputGx, gy - inputGy) > 0.04f || fingerDown || pending > 0 || ventFrames > 0) {
             inputGx = gx; inputGy = gy; idleFrames = 0
         } else idleFrames++
+        vent()
         stream()
         var fdx = 0f; var fdy = 0f; var fr = 0f
         if (fingerDown) {
@@ -205,6 +226,11 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
         const val POUR_PER_FRAME = 3
         const val POUR_WIDTH = 22f
         const val POUR_SPEED = 2.5f
+        /** Two and a half seconds for an eruption to empty the glass. */
+        const val VENT_FRAMES = 150
+        /** dp per frame added against gravity each frame of an eruption; more than gravity takes, so the juice stays up. */
+        const val VENT_LIFT = 0.5f
+        const val VENT_FROTH = 0.1f
         const val KICK_SCALE = 0.5f
         const val KICK_FROTH = 0.04f
 

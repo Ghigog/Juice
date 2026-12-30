@@ -126,6 +126,28 @@ class LiquidEngineTest {
         assertTrue(e.allInsideTheGlass())
     }
 
+    @Test fun anEruptionBlowsAllTheJuiceOutALittleAtATime() {
+        val e = engine()
+        e.run(60)
+        val full = e.sim.count
+        e.erupt(6f)
+        e.fillTo(0f) // the meter resets on the same frame
+        assertEquals(full, e.sim.count)
+        e.run(LiquidEngine.VENT_FRAMES / 2)
+        assertTrue(e.sim.count in full / 3..full * 2 / 3, "half way through, about half is left")
+        e.run(LiquidEngine.VENT_FRAMES)
+        assertEquals(0, e.sim.count)
+    }
+
+    @Test fun juiceEarnedDuringAnEruptionIsPouredInAfterIt() {
+        val e = engine()
+        e.erupt(6f)
+        e.fillTo(0.25f)
+        val wanted = LiquidEngine.particlesFor(0.25f, e.sim.width, e.sim.height, e.sim.p.h)
+        e.run(LiquidEngine.VENT_FRAMES + wanted)
+        assertEquals(wanted, e.sim.count)
+    }
+
     @Test fun reduceMotionStopsAnEruption() {
         val e = engine()
         e.run(600)

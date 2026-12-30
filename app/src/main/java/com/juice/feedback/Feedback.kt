@@ -10,6 +10,9 @@ enum class FeedbackEvent { SNAP, CHECKMARK, DISMISS, SATIATED_PEAK, CAPTURE, NOT
 interface Feedback {
     fun play(event: FeedbackEvent, boosted: Boolean = false)
 
+    /** A buzz of [strength] (0..1) lasting [RUMBLE_MILLIS]; call it again before then to keep the phone buzzing. Haptic only, never a sound. */
+    fun rumble(strength: Float) {}
+
     /** The completion cue, pitched up as the heat [multiplier] rises. */
     fun playCompletion(multiplier: Double) = play(FeedbackEvent.CHECKMARK, boosted = false)
 
@@ -22,6 +25,9 @@ interface Feedback {
     /** A character's greeting; [seed] picks its sound, so each character is recognisable by ear. Sound only, never a haptic. */
     fun playGreeting(seed: Int) {}
 }
+
+/** How long one [Feedback.rumble] lasts. It ends by itself, so a buzz can never be left running. */
+const val RUMBLE_MILLIS = 350L
 
 /** Satiated completions and the peak play +4 semitones up. */
 const val BOOSTED_RATE = 1.2599f
@@ -46,7 +52,12 @@ interface SoundOutput {
     fun playGreeting(seed: Int) {}
 }
 
-interface HapticOutput { fun vibrate(haptic: Haptic) }
+interface HapticOutput {
+    fun vibrate(haptic: Haptic)
+
+    /** Buzzes at [strength] (0..1) for [RUMBLE_MILLIS], in place of whatever is buzzing now. */
+    fun rumble(strength: Float) {}
+}
 
 /** Maps events to sound and haptic effects, honouring the switches. */
 class FeedbackPlayer(
@@ -62,6 +73,10 @@ class FeedbackPlayer(
 
     override fun playGreeting(seed: Int) {
         if (settings().soundEnabled) sounds.playGreeting(seed)
+    }
+
+    override fun rumble(strength: Float) {
+        if (strength > 0f && settings().hapticsEnabled) haptics.rumble(strength.coerceAtMost(1f))
     }
 
     override fun playCompletion(multiplier: Double) {

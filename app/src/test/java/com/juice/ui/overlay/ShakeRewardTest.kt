@@ -48,18 +48,40 @@ class ShakeRewardTest {
         compose.onNodeWithTag(TAG_SHAKE_PROMPT).assertDoesNotExist()
     }
 
-    @Test fun shakingHardEnoughBurstsTheJuiceOnce() {
+    @Test fun shakingHidesThePromptAndBurstsTheJuiceOnce() {
+        var fill by mutableStateOf(1f)
+        var shake = 0f
         var erupted = 0
         val played = mutableListOf<FeedbackEvent>()
-        val actions = OverlayActions(feedback = { played += it }, shake = { 3f }, onErupt = { erupted++ })
+        val rumbles = mutableListOf<Float>()
+        val actions = OverlayActions(
+            feedback = { played += it }, shake = { shake }, onErupt = { erupted++; fill = 0f }, rumble = { rumbles += it },
+        )
         compose.mainClock.autoAdvance = false
-        compose.setContent { ShakeReward(Hud(fill = 1f), reduceMotion = false, actions, Modifier.size(300.dp), Random(1)) }
+        compose.setContent { ShakeReward(Hud(fill = fill), reduceMotion = false, actions, Modifier.size(300.dp), Random(1)) }
         compose.mainClock.advanceTimeBy(500)
-        assertEquals(0, erupted)
         compose.onNodeWithTag(TAG_SHAKE_PROMPT).assertExists()
-        compose.mainClock.advanceTimeBy(2500)
+        assertTrue(rumbles.isEmpty())
+
+        shake = 3f
+        compose.mainClock.advanceTimeBy(300)
+        compose.onNodeWithTag(TAG_SHAKE_PROMPT).assertDoesNotExist()
+        assertEquals(0, erupted)
+        assertTrue(rumbles.isNotEmpty())
+
+        compose.mainClock.advanceTimeBy(1500)
         assertEquals(1, erupted)
         assertEquals(listOf(FeedbackEvent.SATIATED_PEAK), played)
+
+        // The meter is empty now, yet the explosion and its buzz go on, and nothing asks to shake again.
+        val before = rumbles.size
+        compose.mainClock.advanceTimeBy(1000)
+        assertTrue(rumbles.size >= before + 4)
+        compose.mainClock.advanceTimeBy(8000)
+        assertEquals(1, erupted)
         compose.onNodeWithTag(TAG_SHAKE_PROMPT).assertDoesNotExist()
+        val after = rumbles.size
+        compose.mainClock.advanceTimeBy(1000)
+        assertEquals(after, rumbles.size)
     }
 }

@@ -28,7 +28,7 @@ Sound and haptic land together on every action (principle 2). `FeedbackPlayer` (
 | `SNAP` | the tap: a control or card snaps | `TICK` | `SELECTION_TICK` (system tick) |
 | `CHECKMARK` | the complete (`playCompletion` pitches it up with the multiplier) | `DONE` | `MEDIUM_IMPACT` (system click) |
 | `DISMISS` | a card is dismissed | `X` | `DOUBLE_LOW_BUZZ` (two 40 ms buzzes) |
-| `SATIATED_PEAK` | the shake spurt, when the meter peaks (always played boosted) | `FIZZ` | `CONTINUOUS_LOW_RUMBLE` (400 ms) |
+| `SATIATED_PEAK` | the shake explosion, when the meter peaks (always played boosted) | `FIZZ` | `CONTINUOUS_LOW_RUMBLE` (400 ms) |
 | `CAPTURE` | a thing is captured | `POP` | `SELECTION_TICK` |
 | `NOT_RECOGNISED` | intake could not read the text | `BAD` | `REJECT` (two 10 ms pulses) |
 | `UNDO` | the undo button | `UNDO` | `SELECTION_TICK` |
@@ -37,6 +37,8 @@ Sound and haptic land together on every action (principle 2). `FeedbackPlayer` (
 | `RECAP_OPEN` | the recap opens | `RECAP_OPEN` | `MEDIUM_IMPACT` |
 | `RECAP_REVEAL` | a recap figure is revealed | `RECAP_REVEAL` | `SELECTION_TICK` |
 | `CARD_POP` | a card pops in or out | `POP` | none (sound only) |
+
+`Feedback.rumble` is haptic only: a 350 ms buzz of a given strength that ends by itself. The shake explosion repeats it every 200 ms, from the first shake until the last foam is gone, so the phone buzzes throughout: rising as the pressure builds, full at the burst, then fading.
 
 Two more cues are sound only, never a haptic: `MUTTER` (a coach letter's blip, pitch clamped to 0.5 to 2) and the character greeting (`playGreeting`, seeded so each character is recognisable by ear). A boosted event (Satiated) plays 4 semitones up (rate 1.2599). A completion rises one semitone per heat point above 1x and never goes past 7 semitones up (rate 1.4983).
 

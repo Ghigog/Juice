@@ -33,12 +33,10 @@ import com.juice.core.liquid.LiquidSim
 import com.juice.core.liquid.ScreenGravity
 import kotlin.math.ceil
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
@@ -136,7 +134,7 @@ class JuiceLiquidView internal constructor(
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f }
     private val speck = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bubbleBmp = bubbleBitmap()
-    private var cellBmp = foamCellBitmap().also { cells.shader = BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
+    private var cellBmp = foamCellBitmap(CELL_PX, cream, accent, deep).also { cells.shader = BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
     private val rect = RectF()
     private val clip = Path()
 
@@ -167,7 +165,7 @@ class JuiceLiquidView internal constructor(
     fun setFlavour(@ColorInt accentColor: Int, @ColorInt deepColor: Int) {
         if (accentColor == accent && deepColor == deep) return
         accent = accentColor; deep = deepColor
-        cellBmp = foamCellBitmap()
+        cellBmp = foamCellBitmap(CELL_PX, cream, accent, deep)
         cells.shader = BitmapShader(cellBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         shaderDirty = true
         invalidate()
@@ -226,7 +224,7 @@ class JuiceLiquidView internal constructor(
     @Volatile var shake = 0f
         private set
 
-    /** The geyser's burst: heaves the juice up and froths it. */
+    /** The geyser's burst: froths the juice and blows all of it out of the top. */
     fun erupt() = onEngine { it.erupt(ERUPT_STRENGTH); startLoop() }
 
     /** A finger on the card at ([x], [y]), both 0..1 across the view. */
@@ -511,32 +509,6 @@ class JuiceLiquidView internal constructor(
         return bmp
     }
 
-    /** A soap-bubble cell: cream body, tinted rim, bright highlight. */
-    private fun foamCellBitmap(): Bitmap {
-        val n = CELL_PX; val px = IntArray(n * n)
-        val cr = Color.red(cream) / 255f; val cg = Color.green(cream) / 255f; val cb = Color.blue(cream) / 255f
-        val ar = Color.red(accent) / 255f; val ag = Color.green(accent) / 255f; val ab = Color.blue(accent) / 255f
-        val dr = Color.red(deep) / 255f; val dg = Color.green(deep) / 255f; val db = Color.blue(deep) / 255f
-        for (j in 0 until n) for (i in 0 until n) {
-            val u = (i + 0.5f) / n * 2 - 1; val v = (j + 0.5f) / n * 2 - 1
-            val d = sqrt(u * u + v * v)
-            if (d > 1f) { px[j * n + i] = 0; continue }
-            val edge = smooth(0.62f, 0.92f, d) * (1 - smooth(0.92f, 1f, d))
-            val hi = 1 - smooth(0f, 0.38f, hypot(u + 0.34f, v + 0.36f))
-            val lo = (1 - smooth(0f, 0.3f, hypot(u - 0.38f, v - 0.42f))) * 0.5f
-            fun ch(c: Float, a: Float, dk: Float): Float {
-                val rim = c + (dk - c) * 0.35f
-                val tint = c + (a - c) * 0.4f
-                return min(1f, c * 0.96f * (1 - edge) + rim * edge + hi * 0.5f + tint * lo * 0.3f)
-            }
-            val alpha = min(1f, 0.5f + edge * 0.45f + hi * 0.4f)
-            px[j * n + i] = Color.argb((alpha * 255).roundToInt(), (ch(cr, ar, dr) * 255).roundToInt(),
-                (ch(cg, ag, dg) * 255).roundToInt(), (ch(cb, ab, db) * 255).roundToInt())
-        }
-        return Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
-    }
-
-    private fun smooth(a: Float, b: Float, x: Float): Float { val t = ((x - a) / (b - a)).coerceIn(0f, 1f); return t * t * (3 - 2 * t) }
     private fun withAlpha(c: Int, a: Float) = Color.argb((a.coerceIn(0f, 1f) * 255).roundToInt(), Color.red(c), Color.green(c), Color.blue(c))
 
     private companion object {
