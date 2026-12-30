@@ -1,0 +1,23 @@
+install main-debug.apk Performing Streamed Install
+Success
+shot debug_launch
+NOT FOUND Got it
+shot debug_overlay
+shot debug_tilted
+== debug
+D/JuiceLiquid( 3509): quality=BALANCED particles=2026 step=55.44 ms draw=30.64 ms (79 steps, 7 draws)
+D/JuiceLiquid( 3509): quality=BALANCED particles=1392 step=28.49 ms draw=9.58 ms (90 steps, 8 draws)
+D/JuiceLiquid( 3509): quality=BALANCED particles=1391 step=25.23 ms draw=1.36 ms (105 steps, 11 draws)
+D/JuiceLiquid( 3509): quality=BALANCED particles=1391 step=38.15 ms draw=2.33 ms (72 steps, 11 draws)
+D/JuiceLiquid( 3509): quality=BALANCED particles=1391 step=23.45 ms draw=2.33 ms (108 steps, 12 draws)
+D/JuiceLiquid( 3509): quality=BALANCED particles=1391 step=29.28 ms draw=4.12 ms (99 steps, 11 draws)
+D/JuiceLiquid( 3509): quality=BALANCED particles=1391 step=35.26 ms draw=1.53 ms (72 steps, 9 draws)
+D/JuiceLiquid( 3509): quality=BALANCED particles=1391 step=34.93 ms draw=2.54 ms (75 steps, 12 draws)
+pid 3509
+install alpha.apk Performing Streamed Install
+Success
+flags ['flags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ALLOW_BACKUP ]']
+shot alpha_overlay
+shot alpha_tilted
+== alpha
+pid 5814
