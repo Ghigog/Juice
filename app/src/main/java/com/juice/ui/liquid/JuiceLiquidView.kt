@@ -28,6 +28,7 @@ import com.juice.core.liquid.Froth
 import com.juice.core.liquid.LiquidEngine
 import com.juice.core.liquid.LiquidFrame
 import com.juice.core.liquid.LiquidFrames
+import com.juice.core.liquid.LiquidPacer
 import com.juice.core.liquid.LiquidQuality
 import com.juice.core.liquid.LiquidSim
 import com.juice.core.liquid.ScreenGravity
@@ -115,9 +116,14 @@ class JuiceLiquidView internal constructor(
     private val cream = Color.parseColor("#FFF8EC")
 
     // ---------- rendering resources ----------
-    /** The particle field, drawn at the quality's field scale and shaded there by the AGSL effect. */
-    private val fieldNode = RenderNode("juice-field")
-    /** A layer the size of the field, so the shader runs at that resolution before it is scaled up to the card. */
+    /**
+     * The particle field. The blobs overlap a dozen deep but are soft, so they are painted at [FIELD_DETAIL] of the
+     * shading's resolution: a quarter of the pixels, for the same picture.
+     */
+    private val fieldNode = RenderNode("juice-field").apply { setUseCompositingLayer(true, null) }
+    /** The field scaled up to the quality's field scale and shaded there by the AGSL effect. */
+    private val shadeNode = RenderNode("juice-shade")
+    /** A layer the size of [shadeNode], so the shader runs at that resolution before it is scaled up to the card. */
     private val liquidNode = RenderNode("juice-liquid")
 
     private val sprayFieldNode = RenderNode("juice-spray-field")
@@ -296,7 +302,8 @@ class JuiceLiquidView internal constructor(
     private fun layoutField() {
         if (width <= 0 || height <= 0) return
         val fw = ceil(width * fieldScale()).toInt(); val fh = ceil(height * fieldScale()).toInt()
-        fieldNode.setPosition(0, 0, fw, fh)
+        fieldNode.setPosition(0, 0, ceil(fw * FIELD_DETAIL).toInt(), ceil(fh * FIELD_DETAIL).toInt())
+        shadeNode.setPosition(0, 0, fw, fh)
         liquidNode.setPosition(0, 0, fw, fh)
         // At full resolution there is nothing to scale up, so skip the extra layer.
         liquidNode.setUseCompositingLayer(fieldScale() < 1f, null)
@@ -309,25 +316,27 @@ class JuiceLiquidView internal constructor(
 
     // ---------- frame loop (fixed 60 Hz sim on the engine's thread, stops when asleep) ----------
     @Volatile private var running = false
-    private var lastNanos = 0L
-    private var accumulatorMs = 0f
+    private val pacer = LiquidPacer()
     private val stats = LiquidStats()
     private val frame = object : Choreographer.FrameCallback {
         override fun doFrame(now: Long) {
             val e = engine ?: run { running = false; return }
             if (!running) return
-            if (lastNanos != 0L) accumulatorMs += min(100f, (now - lastNanos) / 1e6f)
-            lastNanos = now
-            var steps = 0; var changed = false
+            val steps = pacer.steps(now)
+            var changed = false
             val t0 = System.nanoTime()
-            while (accumulatorMs >= STEP_MS && steps < 3) { changed = e.tick() or changed; accumulatorMs -= STEP_MS; steps++ }
-            if (steps > 0) stats.stepped(steps, System.nanoTime() - t0, e.sim.count)
-            if (steps == 3) accumulatorMs = 0f
+            repeat(steps) { changed = e.tick() or changed }
+            val took = System.nanoTime() - t0
+            pacer.took(steps, took)
+            if (steps > 0) stats.stepped(steps, took, e.sim.count)
             erupting = e.erupting
             if (changed) publish(e)
             shake = if (e.sleeping) 0f else e.froth.shake
-            if (e.sleeping) { running = false; lastNanos = 0L; accumulatorMs = 0f }
-            else runner.postFrame(this)
+            when {
+                e.sleeping -> running = false
+                pacer.behind -> runner.postFrameNow(this)
+                else -> runner.postFrame(this)
+            }
         }
     }
 
@@ -339,7 +348,7 @@ class JuiceLiquidView internal constructor(
         val e = engine ?: return
         if (running || !active) return
         e.wake()
-        running = true; lastNanos = 0L
+        running = true; pacer.reset()
         runner.postFrame(frame)
     }
 
@@ -411,18 +420,22 @@ class JuiceLiquidView internal constructor(
         // 1. every particle into the field in one draw (additive: R juice, G speed, B foam)
         stampParticles(f, Float.MAX_VALUE)
         val rc = fieldNode.beginRecording()
-        rc.scale(scale, scale)
+        rc.scale(scale * FIELD_DETAIL, scale * FIELD_DETAIL)
         stampBatch.draw(rc, stamp)
         fieldNode.endRecording()
+        val sc = shadeNode.beginRecording()
+        sc.scale(1f / FIELD_DETAIL, 1f / FIELD_DETAIL)
+        sc.drawRenderNode(fieldNode)
+        shadeNode.endRecording()
 
-        // 2. threshold and shade with AGSL, at the field's resolution
+        // 2. threshold and shade with AGSL, at the quality's field scale
         if (shaderDirty || f.loose != shadedLoose) {
-            shade(composite, fieldNode, scale, f.loose)
+            shade(composite, shadeNode, scale, f.loose)
             shadedLoose = f.loose
             shaderDirty = false
         }
         val lc = liquidNode.beginRecording()
-        lc.drawRenderNode(fieldNode)
+        lc.drawRenderNode(shadeNode)
         liquidNode.endRecording()
 
         canvas.save()
@@ -630,7 +643,6 @@ class JuiceLiquidView internal constructor(
     private companion object {
         const val TAG = "JuiceLiquidView"
         const val BLEND_MS = 400L
-        const val STEP_MS = 1000f / 60f
         /** Blob radius at the lab's interaction radius [LAB_H]; it scales with the sim's. */
         const val KERNEL_DP = 15f
         const val LAB_H = 26f
@@ -638,6 +650,8 @@ class JuiceLiquidView internal constructor(
         const val CELL_PX = 48
         /** Three foam cells for each particle in the card and each drop of spray. */
         const val CELLS = (LiquidSim.CAPACITY + Spray.CAPACITY) * 3
+        /** The particle field's resolution, as a share of the shading's. */
+        const val FIELD_DETAIL = 0.5f
         /** The spray covers the whole window, so it is shaded at a lower resolution than the card. */
         const val SPRAY_SCALE = 0.4f
         /** Juice this close to the rim (dp from the card's top) counts for the spray's field too. */

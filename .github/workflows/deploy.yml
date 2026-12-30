@@ -1,7 +1,9 @@
 # Deploy APK
 #
-# Builds the Juice debug APK so it can be installed on a Pixel without a local
-# Android toolchain. It only runs when you start it by hand, and it runs no
+# Builds the Juice alpha APK so it can be installed on a Pixel without a local
+# Android toolchain. It is optimized like a release (a debug APK runs the juice
+# much slower) but signed with the shared debug key, so it installs over earlier
+# APKs from here and keeps their data. It only runs when you start it by hand, and it runs no
 # tests: the "Unit tests" workflow already tests every push to main and every
 # pull request on its own, so check that run is green, then deploy.
 #
@@ -45,11 +47,11 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
-      - name: Build debug APK
-        run: ./gradlew :app:assembleDebug
+      - name: Build alpha APK
+        run: ./gradlew :app:assembleAlpha
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk juice-alpha.apk
+        run: cp app/build/outputs/apk/alpha/app-alpha.apk juice-alpha.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

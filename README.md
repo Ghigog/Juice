@@ -15,7 +15,7 @@ The current scope is the **Android MVP** (Kotlin, Jetpack Compose, min SDK 33). 
 ./gradlew build
 ```
 
-To build only the debug APK: `./gradlew :app:assembleDebug`. No Groq key is built into the app: each person pastes their own in the overlay settings to unlock Groq mode, and everything stays on device by default.
+To build only the debug APK: `./gradlew :app:assembleDebug`. To judge speed, use the optimized one the Deploy APK workflow builds: `./gradlew :app:assembleAlpha`. No Groq key is built into the app: each person pastes their own in the overlay settings to unlock Groq mode, and everything stays on device by default.
 
 ## Documentation
 

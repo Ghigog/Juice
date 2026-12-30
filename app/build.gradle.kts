@@ -74,6 +74,12 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // What the "Deploy APK" workflow builds: as fast as the release, but signed with the shared debug key, so it
+        // installs over the debug APKs testers already have and keeps their data. Never publish it as a release.
+        create("alpha") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     compileOptions {
@@ -113,6 +119,11 @@ android {
         compose = true
         buildConfig = true
     }
+}
+
+// The alpha build runs the release's code; the debug and release variants are the ones with unit tests.
+androidComponents {
+    beforeVariants(selector().withBuildType("alpha")) { it.hostTests.values.forEach { test -> test.enable = false } }
 }
 
 // A release APK must be signed with the release keystore, never the committed debug one.
