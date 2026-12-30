@@ -32,6 +32,8 @@ class Spray(private val random: Random = Random.Default) {
         val turnsToFoam = random.nextFloat() < FOAMING
         add(px, py, pvx + around(0.9f), pvy * (0.92f + random.nextFloat() * 0.16f),
             10f + random.nextFloat() * 4f, foamy, if (turnsToFoam) 0.02f + random.nextFloat() * 0.05f else 0f)
+        // Room is kept for the juice itself, so none of it vanishes at the rim.
+        if (count > CAPACITY - RESERVE) return
         if (random.nextFloat() < 0.85f) {
             add(px + around(8f), py, pvx + around(3.6f), pvy * (0.45f + random.nextFloat() * 0.7f),
                 5f + random.nextFloat() * random.nextFloat() * 12f, 0.15f, 0.05f + random.nextFloat() * 0.07f)
@@ -74,6 +76,7 @@ class Spray(private val random: Random = Random.Default) {
 
     companion object {
         const val CAPACITY = 2400
+        const val RESERVE = 500
         /** The share of the juice that froths up in the air; the rest stays juice. */
         const val FOAMING = 0.55f
         /** dp per frame squared. */

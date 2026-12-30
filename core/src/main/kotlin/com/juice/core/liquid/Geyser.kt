@@ -68,7 +68,7 @@ class Geyser {
         const val BUILD = 0.007f
         /** Pressure lost per still frame: the prompt is back within a second and a half. */
         const val LEAK = 0.012f
-        /** No spray stays up longer than this after the spurt. */
-        const val SETTLE_FRAMES = 180
+        /** The eruption's overtime and the longest-lived spray together end sooner than this after the spurt. */
+        const val SETTLE_FRAMES = LiquidEngine.MAX_OVERTIME + 180
     }
 }

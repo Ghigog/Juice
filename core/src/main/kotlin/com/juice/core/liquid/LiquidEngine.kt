@@ -53,9 +53,12 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
     /** Particles still to stream in. */
     var pending = 0; private set
 
-    /** Frames left of an eruption: until then the juice blows out of the top, down to [ventTo] particles. */
+    /** Frames left of an eruption, a few more if there is still juice to come: until then the juice blows out of the top, down to [ventTo] particles. */
     private var ventFrames = 0
     private var ventTo = 0
+    /** Juice in the glass when the eruption began. */
+    private var ventFrom = 0
+    private var overtime = 0
 
     /** True until an eruption is over and the last of its spray is gone. */
     val erupting: Boolean get() = ventFrames > 0 || spray.count > 0
@@ -147,7 +150,7 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
         val (nx, ny) = down()
         sim.impulse(-nx * strength, -ny * strength)
         if (frothEnabled) froth.agitate(3f)
-        pending = 0; ventTo = 0; ventFrames = VENT_FRAMES; sim.openTop = true
+        pending = 0; ventTo = 0; ventFrom = sim.count; ventFrames = VENT_FRAMES; sim.openTop = true
         wake()
     }
 
@@ -159,9 +162,12 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
     private fun jet() {
         if (ventFrames == 0) return
         val t = 1f - ventFrames.toFloat() / VENT_FRAMES
+        // Behind on emptying the glass, the jet reaches wider and lifts the juice at the bottom harder, so none is left over.
+        val left = (sim.count - ventTo).toFloat() / max(1, ventFrom)
+        val late = ((left - (1f - t / 0.9f).coerceIn(0f, 1f)) * CATCH_UP).coerceIn(0f, 1f)
         val cx = sim.width / 2
         val opening = max(0f, 1f - t / 0.2f); val closing = max(0f, (t - 0.8f) / 0.2f)
-        val half = sim.width * (JET_HALF_WIDTH + 0.12f * opening + 0.35f * closing)
+        val half = sim.width * (JET_HALF_WIDTH + 0.12f * opening + 0.35f * max(closing, late * t))
         val gush = 1f + 0.18f * sin(ventFrames * GUSH_RATE)
         val speed = JET_SPEED * (1f - 0.4f * t) * gush
         // The column snakes a little, so it does not look like a pipe.
@@ -170,10 +176,10 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
             val dx = (sim.x[i] - cx - sway * sin(sim.y[i] * 0.02f + ventFrames * 0.23f)) / half
             if (abs(dx) < 1f) {
                 val up = (1f - sim.y[i] / sim.height).coerceIn(0f, 1f)
-                sim.vy[i] += (-speed * (0.3f + 0.7f * min(1f, up * 2f)) * (1f - 0.45f * dx * dx) - sim.vy[i]) * JET_GRIP
+                sim.vy[i] += (-speed * (0.3f + 0.7f * max(late, min(1f, up * 2f))) * (1f - 0.45f * dx * dx) - sim.vy[i]) * JET_GRIP
                 sim.vx[i] -= dx * JET_PULL
                 if (frothEnabled && random.nextFloat() < up * up * JET_FROTH) sim.foam[i] = min(1f, sim.foam[i] + 0.3f)
-            } else sim.vx[i] -= (if (dx > 0f) 1f else -1f) * INFLOW
+            } else sim.vx[i] -= (if (dx > 0f) 1f else -1f) * INFLOW * (1f + 2f * late)
         }
         if (frothEnabled) froth.agitate(VENT_FROTH)
     }
@@ -189,6 +195,9 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
                 sim.remove(i)
             } else i++
         }
+        // The last of the juice is let out before the lid goes back on, rather than vanishing.
+        overtime = if (ventFrames == 1 && sim.count > ventTo) overtime + 1 else 0
+        if (overtime in 1..MAX_OVERTIME) return
         if (--ventFrames == 0) { sim.openTop = false; pourTo(ventTo) }
     }
 
@@ -284,6 +293,9 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
         const val GUSH_RATE = 0.3f
         /** Juice above this has left the glass; a little below the rim, so the spray overlaps the column it comes from. */
         const val MOUTH = 14f
+        const val CATCH_UP = 4f
+        /** Frames an eruption may run over to let the last of the juice out. */
+        const val MAX_OVERTIME = 90
         const val LOOSEN_FRAMES = 24f
         const val VENT_FROTH = 0.1f
         const val KICK_SCALE = 0.5f

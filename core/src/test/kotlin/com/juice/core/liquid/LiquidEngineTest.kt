@@ -137,12 +137,29 @@ class LiquidEngineTest {
         assertTrue(e.spray.count > 0)
         assertTrue((0 until e.spray.count).any { e.spray.y[it] < -50f }, "the rest flies above it")
         assertEquals(1f, e.loose)
-        e.run(LiquidEngine.VENT_FRAMES)
+        e.run(LiquidEngine.VENT_FRAMES + LiquidEngine.MAX_OVERTIME)
         assertEquals(0, e.sim.count)
         e.run(200)
         assertFalse(e.erupting)
         assertEquals(0f, e.loose)
         assertFalse(e.sim.openTop)
+    }
+
+    @Test fun noJuiceVanishesDuringAnEruption() {
+        for (quality in LiquidQuality.entries) {
+            val e = LiquidEngine(262f, 564f, Random(1)).apply { sim.setRadius(quality.h); fill(1f) }
+            e.run(30)
+            e.erupt(7f)
+            e.fillTo(0f)
+            while (e.sim.count > 0) {
+                val before = e.sim.count
+                e.tick()
+                val near = (0 until e.spray.count).count { e.spray.y[it] < LiquidEngine.MOUTH + 1f }
+                assertTrue(before - e.sim.count <= near, "what leaves the glass is in the air")
+                assertTrue(before - e.sim.count < 60, "it leaves a little at a time")
+            }
+            assertTrue(e.spray.count > 0)
+        }
     }
 
     @Test fun aRefillDuringAnEruptionPutsTheLidBackOn() {
@@ -162,7 +179,7 @@ class LiquidEngineTest {
         e.erupt(6f)
         e.fillTo(0.25f)
         val wanted = LiquidEngine.particlesFor(0.25f, e.sim.width, e.sim.height, e.sim.p.h)
-        e.run(LiquidEngine.VENT_FRAMES + wanted)
+        e.run(LiquidEngine.VENT_FRAMES + LiquidEngine.MAX_OVERTIME + wanted)
         assertEquals(wanted, e.sim.count)
     }
 
