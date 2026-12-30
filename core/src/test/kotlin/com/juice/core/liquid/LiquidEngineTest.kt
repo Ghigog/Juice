@@ -123,20 +123,38 @@ class LiquidEngineTest {
         e.run(4)
         assertTrue(e.meanY() < before)
         assertTrue(e.froth.agitation > 2f)
-        assertTrue(e.allInsideTheGlass())
     }
 
-    @Test fun anEruptionBlowsAllTheJuiceOutALittleAtATime() {
-        val e = engine()
+    @Test fun anEruptionShootsAllTheJuiceOutOfTheTopALittleAtATime() {
+        val e = engine(particles = 500)
         e.run(60)
         val full = e.sim.count
         e.erupt(6f)
         e.fillTo(0f) // the meter resets on the same frame
         assertEquals(full, e.sim.count)
-        e.run(LiquidEngine.VENT_FRAMES / 2)
-        assertTrue(e.sim.count in full / 3..full * 2 / 3, "half way through, about half is left")
+        e.run(LiquidEngine.VENT_FRAMES / 3)
+        assertTrue(e.sim.count in 1 until full, "some is still in the glass")
+        assertTrue(e.spray.count > 0)
+        assertTrue((0 until e.spray.count).any { e.spray.y[it] < -50f }, "the rest flies above it")
+        assertEquals(1f, e.loose)
         e.run(LiquidEngine.VENT_FRAMES)
         assertEquals(0, e.sim.count)
+        e.run(200)
+        assertFalse(e.erupting)
+        assertEquals(0f, e.loose)
+        assertFalse(e.sim.openTop)
+    }
+
+    @Test fun aRefillDuringAnEruptionPutsTheLidBackOn() {
+        val e = engine()
+        e.erupt(6f)
+        e.run(20)
+        e.fill(0.5f)
+        assertFalse(e.sim.openTop)
+        val poured = e.sim.count
+        e.run(120)
+        assertEquals(poured, e.sim.count)
+        assertTrue(e.allInsideTheGlass())
     }
 
     @Test fun juiceEarnedDuringAnEruptionIsPouredInAfterIt() {

@@ -19,7 +19,6 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import kotlin.random.Random
 
 @RunWith(RobolectricTestRunner::class)
 class ShakeRewardTest {
@@ -36,7 +35,7 @@ class ShakeRewardTest {
 
     @Test fun aFullMeterPromptsToShakeAndNinetyNineDoesNot() {
         var fill by mutableStateOf(1f)
-        compose.setContent { ShakeReward(Hud(fill = fill), reduceMotion = false, OverlayActions(), Modifier.size(300.dp), Random(1)) }
+        compose.setContent { ShakeReward(Hud(fill = fill), reduceMotion = false, OverlayActions(), Modifier.size(300.dp)) }
         compose.onNodeWithTag(TAG_SHAKE_PROMPT).assertIsDisplayed()
         fill = 0.99f
         compose.waitForIdle()
@@ -44,7 +43,7 @@ class ShakeRewardTest {
     }
 
     @Test fun reduceMotionHidesThePrompt() {
-        compose.setContent { ShakeReward(Hud(fill = 1f), reduceMotion = true, OverlayActions(), Modifier.size(300.dp), Random(1)) }
+        compose.setContent { ShakeReward(Hud(fill = 1f), reduceMotion = true, OverlayActions(), Modifier.size(300.dp)) }
         compose.onNodeWithTag(TAG_SHAKE_PROMPT).assertDoesNotExist()
     }
 
@@ -52,13 +51,16 @@ class ShakeRewardTest {
         var fill by mutableStateOf(1f)
         var shake = 0f
         var erupted = 0
+        var airborne = false
+        var drawn = 0
         val played = mutableListOf<FeedbackEvent>()
         val rumbles = mutableListOf<Float>()
         val actions = OverlayActions(
-            feedback = { played += it }, shake = { shake }, onErupt = { erupted++; fill = 0f }, rumble = { rumbles += it },
+            feedback = { played += it }, shake = { shake }, onErupt = { erupted++; fill = 0f; airborne = true },
+            rumble = { rumbles += it }, spraying = { airborne }, drawSpray = { drawn++ },
         )
         compose.mainClock.autoAdvance = false
-        compose.setContent { ShakeReward(Hud(fill = fill), reduceMotion = false, actions, Modifier.size(300.dp), Random(1)) }
+        compose.setContent { ShakeReward(Hud(fill = fill), reduceMotion = false, actions, Modifier.size(300.dp)) }
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithTag(TAG_SHAKE_PROMPT).assertExists()
         assertTrue(rumbles.isEmpty())
@@ -67,6 +69,7 @@ class ShakeRewardTest {
         compose.mainClock.advanceTimeBy(300)
         compose.onNodeWithTag(TAG_SHAKE_PROMPT).assertDoesNotExist()
         assertEquals(0, erupted)
+        assertEquals(0, drawn)
         assertTrue(rumbles.isNotEmpty())
 
         compose.mainClock.advanceTimeBy(1500)
@@ -77,7 +80,9 @@ class ShakeRewardTest {
         val before = rumbles.size
         compose.mainClock.advanceTimeBy(1000)
         assertTrue(rumbles.size >= before + 4)
-        compose.mainClock.advanceTimeBy(8000)
+        assertTrue(drawn > 0)
+        airborne = false
+        compose.mainClock.advanceTimeBy(3000)
         assertEquals(1, erupted)
         compose.onNodeWithTag(TAG_SHAKE_PROMPT).assertDoesNotExist()
         val after = rumbles.size

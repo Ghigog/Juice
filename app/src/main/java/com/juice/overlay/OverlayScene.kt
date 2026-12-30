@@ -110,6 +110,8 @@ internal class OverlayScene(
                 reservoir.erupt()
                 session.burst(shell.category.id)
             },
+            spraying = { reservoir.erupting },
+            drawSpray = reservoir::drawSpray,
             rumble = feedback::rumble,
             groqKeyMasked = groqKey.masked,
             onSaveGroqKey = { key, onChecked ->
