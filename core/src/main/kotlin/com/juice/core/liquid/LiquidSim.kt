@@ -56,6 +56,8 @@ class LiquidSim(width: Float, height: Float, private val random: Random = Random
     private val nvx = FloatArray(CAPACITY); private val nvy = FloatArray(CAPACITY)
     private val mass = FloatArray(CAPACITY)
     private val sorted = IntArray(CAPACITY); private val cellOf = IntArray(CAPACITY)
+    // The neighbours of the particle being relaxed: which they are, how close (1 touching, 0 at the edge), how far.
+    private val nearJ = IntArray(CAPACITY); private val nearQ = FloatArray(CAPACITY); private val nearR = FloatArray(CAPACITY)
     private var cols = 0; private var rows = 0
     private var cellCount = IntArray(0); private var cellStart = IntArray(0); private var fillPos = IntArray(0)
     private var wnx = 0f; private var wny = 0f
@@ -144,7 +146,6 @@ class LiquidSim(width: Float, height: Float, private val random: Random = Random
      */
     fun step(gx: Float, gy: Float, gz: Float, fx: Float, fy: Float, fdx: Float, fdy: Float, fr: Float, jitter: Float) {
         val ax0 = gx * p.gScale; val ay0 = gy * p.gScale
-        val h = p.h; val h2 = h * h
         val baseDrag = p.damp + p.floorDrag * kotlin.math.abs(gz)
         for (i in 0 until count) {
             mass[i] = 1 - (1 - p.foamMass) * foam[i]
@@ -170,43 +171,7 @@ class LiquidSim(width: Float, height: Float, private val random: Random = Random
         }
         buildGrid()
 
-        // double density relaxation
-        for (i in 0 until count) {
-            val ci = cellOf[i]; val gcx = ci % cols; val gcy = ci / cols
-            var rh = 0f; var rhN = 0f
-            for (oy in -1..1) { val yy = gcy + oy; if (yy < 0 || yy >= rows) continue
-                for (ox in -1..1) { val xx = gcx + ox; if (xx < 0 || xx >= cols) continue
-                    val c = yy * cols + xx
-                    for (s in cellStart[c] until cellStart[c + 1]) { val j = sorted[s]; if (j == i) continue
-                        val dx = x[j] - x[i]; val dy = y[j] - y[i]; val r2 = dx * dx + dy * dy
-                        if (r2 < h2) { val q = 1 - sqrt(r2) / h; rh += q * q; rhN += q * q * q }
-                    }
-                }
-            }
-            rho[i] = rh
-            val r0 = p.rho0 * (1 - (1 - p.foamRho) * foam[i])
-            val pr = max(p.k * (rh - r0), -p.k * (p.negP + 2 * foam[i]))
-            val prN = p.kNear * rhN
-            val mi = mass[i]
-            var ax = 0f; var ay = 0f
-            for (oy in -1..1) { val yy = gcy + oy; if (yy < 0 || yy >= rows) continue
-                for (ox in -1..1) { val xx = gcx + ox; if (xx < 0 || xx >= cols) continue
-                    val c = yy * cols + xx
-                    for (s in cellStart[c] until cellStart[c + 1]) { val j = sorted[s]; if (j == i) continue
-                        val dx = x[j] - x[i]; val dy = y[j] - y[i]; val r2 = dx * dx + dy * dy
-                        if (r2 < h2 && r2 > 1e-8f) {
-                            val r = sqrt(r2); val q = 1 - r / h
-                            val d = pr * q + prN * q * q
-                            val inv = 1 / (mi + mass[j])
-                            val ux = dx / r * d; val uy = dy / r * d
-                            val wj = mi * inv; val wi = mass[j] * inv
-                            x[j] += ux * wj; y[j] += uy * wj; ax -= ux * wi; ay -= uy * wi
-                        }
-                    }
-                }
-            }
-            x[i] += ax; y[i] += ay
-        }
+        relax()
 
         // glass, foam cling, and velocity from movement
         for (i in 0 until count) {
@@ -221,28 +186,81 @@ class LiquidSim(width: Float, height: Float, private val random: Random = Random
             vx[i] = x[i] - px[i]; vy[i] = y[i] - py[i]
         }
 
-        // XSPH smoothing (cheap viscosity), stronger for foam
-        for (i in 0 until count) {
-            val ci = cellOf[i]; val gcx = ci % cols; val gcy = ci / cols
-            var sx = 0f; var sy = 0f; var sw = 0f
-            for (oy in -1..1) { val yy = gcy + oy; if (yy < 0 || yy >= rows) continue
-                for (ox in -1..1) { val xx = gcx + ox; if (xx < 0 || xx >= cols) continue
-                    val c = yy * cols + xx
-                    for (s in cellStart[c] until cellStart[c + 1]) { val j = sorted[s]; if (j == i) continue
-                        val dx = x[j] - x[i]; val dy = y[j] - y[i]; val r2 = dx * dx + dy * dy
-                        if (r2 < h2) { val q = 1 - sqrt(r2) / h; sx += (vx[j] - vx[i]) * q; sy += (vy[j] - vy[i]) * q; sw += q }
-                    }
-                }
-            }
-            val c2 = p.xsph + p.foamXsph * foam[i]
-            if (sw > 0f) { nvx[i] = vx[i] + c2 * sx / max(1f, sw); nvy[i] = vy[i] + c2 * sy / max(1f, sw) }
-            else { nvx[i] = vx[i]; nvy[i] = vy[i] }
-        }
+        smooth()
         val rv2 = p.restV * p.restV
         for (i in 0 until count) {
             vx[i] = nvx[i]; vy[i] = nvy[i]
             val s2 = vx[i] * vx[i] + vy[i] * vy[i]
             if (s2 < rv2) { val f = 1 - p.restDamp * (1 - sqrt(s2) / p.restV); vx[i] *= f; vy[i] *= f }
+        }
+    }
+
+    /**
+     * Double density relaxation: pushes each particle and its neighbours apart, or together, towards rest density.
+     * The neighbours are searched for once, to measure the density, and remembered for the push.
+     */
+    private fun relax() {
+        // Locals, because this is the app's hottest loop.
+        val x = x; val y = y; val foam = foam; val mass = mass
+        val sorted = sorted; val cellStart = cellStart; val cols = cols; val rows = rows
+        val nearJ = nearJ; val nearQ = nearQ; val nearR = nearR
+        val h = p.h; val h2 = h * h
+        for (i in 0 until count) {
+            val gcx = cellOf[i] % cols; val gcy = cellOf[i] / cols
+            val left = max(gcx - 1, 0); val right = min(gcx + 1, cols - 1)
+            val xi = x[i]; val yi = y[i]
+            var rh = 0f; var rhN = 0f; var n = 0
+            for (row in max(gcy - 1, 0)..min(gcy + 1, rows - 1)) {
+                // Cells next to each other in a row are next to each other in [sorted], so three are one run.
+                for (s in cellStart[row * cols + left] until cellStart[row * cols + right + 1]) {
+                    val j = sorted[s]
+                    val dx = x[j] - xi; val dy = y[j] - yi; val r2 = dx * dx + dy * dy
+                    if (r2 < h2 && j != i) {
+                        val r = sqrt(r2); val q = 1 - r / h
+                        rh += q * q; rhN += q * q * q
+                        nearJ[n] = j; nearQ[n] = q; nearR[n] = r; n++
+                    }
+                }
+            }
+            rho[i] = rh
+            val r0 = p.rho0 * (1 - (1 - p.foamRho) * foam[i])
+            val pr = max(p.k * (rh - r0), -p.k * (p.negP + 2 * foam[i]))
+            val prN = p.kNear * rhN
+            val mi = mass[i]
+            var ax = 0f; var ay = 0f
+            for (k in 0 until n) {
+                val r = nearR[k]
+                if (r <= 1e-4f) continue // on top of each other: no direction to push in
+                val j = nearJ[k]; val q = nearQ[k]
+                val d = pr * q + prN * q * q
+                val inv = 1 / (mi + mass[j])
+                val ux = (x[j] - xi) / r * d; val uy = (y[j] - yi) / r * d
+                val wj = mi * inv; val wi = mass[j] * inv
+                x[j] += ux * wj; y[j] += uy * wj; ax -= ux * wi; ay -= uy * wi
+            }
+            x[i] += ax; y[i] += ay
+        }
+    }
+
+    /** XSPH smoothing (cheap viscosity), stronger for foam: each particle takes on some of its neighbours' velocity. */
+    private fun smooth() {
+        val x = x; val y = y; val vx = vx; val vy = vy
+        val sorted = sorted; val cellStart = cellStart; val cols = cols; val rows = rows
+        val h = p.h; val h2 = h * h
+        for (i in 0 until count) {
+            val gcx = cellOf[i] % cols; val gcy = cellOf[i] / cols
+            val left = max(gcx - 1, 0); val right = min(gcx + 1, cols - 1)
+            val xi = x[i]; val yi = y[i]; val vxi = vx[i]; val vyi = vy[i]
+            var sx = 0f; var sy = 0f; var sw = 0f
+            for (row in max(gcy - 1, 0)..min(gcy + 1, rows - 1)) {
+                for (s in cellStart[row * cols + left] until cellStart[row * cols + right + 1]) {
+                    val j = sorted[s]
+                    val dx = x[j] - xi; val dy = y[j] - yi; val r2 = dx * dx + dy * dy
+                    if (r2 < h2 && j != i) { val q = 1 - sqrt(r2) / h; sx += (vx[j] - vxi) * q; sy += (vy[j] - vyi) * q; sw += q }
+                }
+            }
+            val c2 = p.xsph + p.foamXsph * foam[i]
+            nvx[i] = vxi + c2 * sx / max(1f, sw); nvy[i] = vyi + c2 * sy / max(1f, sw)
         }
     }
 
