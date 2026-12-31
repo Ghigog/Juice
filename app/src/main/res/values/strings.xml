@@ -133,6 +133,7 @@
     <string name="coach_proposal_once">Once: %1$s</string>
     <string name="coach_proposal_change">Change: %1$s (%2$s)</string>
     <string name="coach_proposal_remove">Remove: %1$s</string>
+    <string name="coach_proposal_keep">Keep everything as it is</string>
     <string name="coach_proposal_rejected">I couldn\'t make a usable list of tasks yet. Tell me more.</string>
     <string name="coach_confirm">Confirm</string>
     <string name="coach_history">History</string>

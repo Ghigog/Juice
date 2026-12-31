@@ -7,19 +7,21 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
-/** One turn of a coach conversation; [role] is "user" or "assistant". */
-data class ChatMessage(val role: String, val content: String, val expression: Expression = Expression.NEUTRAL)
+/** One turn of a coach conversation; [role] is "user" or "assistant". [ends] marks the last turn of a finished conversation. */
+data class ChatMessage(val role: String, val content: String, val expression: Expression = Expression.NEUTRAL, val ends: Boolean = false)
 
-/** The last conversation with each character, kept in one JSON file on the device (e.g. in the app's files dir). */
+/** The conversations with each character, oldest first and at most [MAX_MESSAGES] turns, kept in one JSON file on the device (e.g. in the app's files dir). */
 class ConversationStore(private val file: File) {
     private companion object {
         const val VERSION = 1
+        const val MAX_MESSAGES = 200
     }
 
     fun load(characterId: String): List<ChatMessage> =
@@ -30,13 +32,23 @@ class ConversationStore(private val file: File) {
                 m.getValue("role").jsonPrimitive.content,
                 m.getValue("content").jsonPrimitive.content,
                 Expression.named(saved) ?: Expression.NEUTRAL,
+                ends = (m["ends"] as? JsonPrimitive)?.booleanOrNull == true,
             )
         }.orEmpty()
 
     fun save(characterId: String, messages: List<ChatMessage>) {
         val all = readAll().toMutableMap()
         all[characterId] = buildJsonArray {
-            messages.forEach { m -> add(buildJsonObject { put("role", m.role); put("content", m.content); put("expression", m.expression.name.lowercase()) }) }
+            messages.takeLast(MAX_MESSAGES).forEach { m ->
+                add(
+                    buildJsonObject {
+                        put("role", m.role)
+                        put("content", m.content)
+                        put("expression", m.expression.name.lowercase())
+                        if (m.ends) put("ends", true)
+                    },
+                )
+            }
         }
         val tmp = File(file.path + ".tmp")
         tmp.writeText(JsonObject(all + ("version" to JsonPrimitive(VERSION))).toString())

@@ -471,4 +471,28 @@ class CoachChatTest {
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTagCount(tag: String) =
         onAllNodes(androidx.compose.ui.test.hasTestTag(tag)).fetchSemanticsNodes().size
+
+    @Test
+    fun aCheckInOpensWithTheCoachsWordsAndHistoryKeepsTheLastChat() {
+        ConversationStore(File(dir, "conversations.json")).save(jim.id, listOf(ChatMessage("user", "I jog"), ChatMessage("assistant", "Deal", ends = true)))
+        val conversation = CoachConversation(
+            jim, CoachClient("key", server.url("/").toString().trimEnd('/')),
+            ConversationStore(File(dir, "conversations.json")), MemoryStore(File(dir, "memory.json")), { false }, { emptyList() },
+            lastConversationAt = java.time.Instant.parse("2026-01-01T00:00:00Z"),
+        )
+        val chat = CoachChatState(jim, conversation, characters, scope)
+        reply("[happy] Look at you go")
+        compose.setContent { CoachChat(chat, Hud(), animate = false, contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp)) }
+        chat.start()
+        waitFor { !chat.busy }
+        waitForText("Look at you go")
+        assertEquals(0, compose.onAllNodes(hasText(jim.openingLine)).fetchSemanticsNodes().size)
+        compose.onNodeWithTag(TAG_COACH_HISTORY_BUTTON).performClick()
+        listOf("I jog", "Deal").forEach { waitForText(it) }
+        val whole = compose.onNodeWithTag(TAG_COACH_CHAT).getUnclippedBoundsInRoot()
+        assertEquals(whole, compose.onNodeWithTag(TAG_COACH_HISTORY_SCRIM).getUnclippedBoundsInRoot())
+        // The sheet's own padding (16 at the sides, 20 below) is all that is between its content and the edges.
+        val sheet = compose.onNodeWithTag(TAG_COACH_HISTORY).getUnclippedBoundsInRoot()
+        assertEquals(listOf(whole.left + 16.dp, whole.right - 16.dp, whole.bottom - 20.dp), listOf(sheet.left, sheet.right, sheet.bottom))
+    }
 }

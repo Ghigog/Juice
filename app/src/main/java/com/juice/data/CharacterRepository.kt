@@ -8,7 +8,9 @@ import com.juice.core.character.CharacterRegistry
 import com.juice.core.character.CharacterState
 import com.juice.core.character.Characters
 import com.juice.core.character.CharacterTransitions
+import com.juice.core.character.CoachProgress
 import com.juice.core.character.CoachTask
+import com.juice.core.character.TaskProgress
 import com.juice.core.intake.ItemType
 import com.juice.core.memory.Memory
 import com.juice.core.model.Item
@@ -18,7 +20,16 @@ import java.time.LocalDate
 import java.util.UUID
 
 /** Which of a character's cards an item is. */
-enum class CoachCardKind { Meet, CheckIn }
+enum class CoachCardKind { Meet, CheckIn, Chat }
+
+private const val CHAT_CARD_PREFIX = "chat-"
+
+/** True for the cards Juice makes itself, to meet, chat or check in with a coach or to create one; they are not tasks. */
+val Item.isAppCard: Boolean
+    get() = id == CREATOR_CARD_ID || characterId != null && (id == "meet-$characterId" || id == "checkin-$characterId" || isChatCard)
+
+/** True for the card that always waits in a coach's category to start a chat; it is not something to do. */
+val Item.isChatCard: Boolean get() = characterId != null && id == CHAT_CARD_PREFIX + characterId
 
 sealed interface CreateResult {
     data class Created(val character: Character) : CreateResult
@@ -100,9 +111,32 @@ class CharacterRepository(
         items.save(meetCard(character))
     }
 
-    /** Makes the category of [character], where its routines and cards live; meeting again changes nothing. */
+    /** Makes the category of [character], where its routines and cards live, with its chat card; meeting again changes nothing. */
     suspend fun meet(character: Character) {
         categories?.ensureCoach(character.id, character.name)
+        ensureChatCard(character)
+    }
+
+    /**
+     * Keeps one card to talk to [character] last in its category: the check-in card while one is due, else the chat card.
+     * With no category (not met yet, or deleted by the person) or the character turned away, there is none.
+     */
+    suspend fun ensureChatCard(character: Character) {
+        val id = chatCardId(character)
+        val existing = items.get(id)
+        val state = state(character.id)
+        if (state.disabled) return
+        val wanted = !state.dismissed && categories?.get(coachCategoryId(character.id)) != null &&
+            items.get(checkInCardId(character))?.status != ItemStatus.Active
+        if (!wanted) {
+            if (existing?.status == ItemStatus.Active) items.delete(id)
+            return
+        }
+        if (existing?.status == ItemStatus.Active) return
+        // A used card is replaced, not reopened, so it is a new card with its own time.
+        if (existing != null) items.delete(id)
+        items.save(Item(id, ItemType.Task, "Chat with ${character.name}", characterId = character.id, categoryId = coachCategoryId(character.id)))
+        items.reorder(listOf(id))
     }
 
     /**
@@ -200,16 +234,52 @@ class CharacterRepository(
         }
     }
 
-    /** Notes that the player finished a conversation with [characterId] at [at]; the next check-in counts from here. */
+    /**
+     * Notes that the player finished a conversation with [characterId] at [at]; the next check-in counts from here. Any
+     * card still asking for that conversation goes, and the chat card is back for the next one.
+     */
     suspend fun recordConversation(characterId: String, at: Instant) {
         store.save(characterId, CharacterTransitions.conversationFinished(state(characterId), at))
+        val character = registry().byId(characterId) ?: return
+        listOf(meetCardId(character), checkInCardId(character)).forEach { id ->
+            if (items.get(id)?.status == ItemStatus.Active) items.delete(id)
+        }
+        ensureChatCard(character)
     }
 
-    /** Adds the check-in card when one is due and not already there; returns whether it was added. */
+    /** The player turned a due check-in away: the wait for the next one starts over at [at], and the chat card takes its place. */
+    suspend fun dismissCheckIn(characterId: String, at: Instant) {
+        store.save(characterId, CharacterTransitions.checkInDismissed(state(characterId), at))
+        registry().byId(characterId)?.let { ensureChatCard(it) }
+    }
+
+    /** What the player did with the tasks of [characterId] since their last conversation; nothing before the first one. */
+    suspend fun progress(characterId: String): CoachProgress {
+        val since = state(characterId).lastConversationAt ?: return CoachProgress()
+        val log = items.routineHistory(characterId, since)
+        val byItem = log.groupBy { it.itemId }
+        val own = items.byCharacter(characterId).filter { cardKind(it) == null }
+        return CoachProgress(
+            done = log.count { it.ticked },
+            missed = log.count { !it.ticked },
+            tasks = own.filter { it.type == ItemType.Routine && it.status == ItemStatus.Active }.map { item ->
+                val entries = byItem[item.id].orEmpty()
+                TaskProgress(item.title, item.cadence?.label(), entries.count { it.ticked }, entries.count { !it.ticked })
+            },
+            finishedOnce = own.filter { it.type != ItemType.Routine && it.status == ItemStatus.Completed && it.completedAt?.isBefore(since) == false }.map { it.title },
+            openOnce = own.filter { it.type != ItemType.Routine && it.status == ItemStatus.Active }.map { it.title },
+        )
+    }
+
+    /** Swaps the chat card for the check-in card when one is due and not already there; returns whether it was added. */
     suspend fun createCheckInIfDue(character: Character, now: Instant): Boolean {
-        if (!CharacterTransitions.checkInDue(state(character.id), character, now)) return false
-        if (items.get(checkInCardId(character)) != null) return false
+        if (!CharacterTransitions.checkInDue(state(character.id), character, now, progress(character.id).pace)) return false
+        val earlier = items.get(checkInCardId(character))
+        if (earlier?.status == ItemStatus.Active) return false
+        // The last check-in's card is used up; it must not stop this one.
+        if (earlier != null) items.delete(earlier.id)
         meet(character)
+        items.delete(chatCardId(character))
         items.save(Item(checkInCardId(character), ItemType.Task, "Check in with ${character.name}", characterId = character.id, categoryId = coachCategoryId(character.id)))
         return true
     }
@@ -219,6 +289,7 @@ class CharacterRepository(
         item.characterId == null -> null
         item.id.startsWith("meet-") -> CoachCardKind.Meet
         item.id.startsWith("checkin-") -> CoachCardKind.CheckIn
+        item.isChatCard -> CoachCardKind.Chat
         else -> null
     }
 
@@ -230,6 +301,8 @@ class CharacterRepository(
         Item(meetCardId(character), ItemType.Task, "Meet ${character.name}", characterId = character.id)
 
     private fun meetCardId(character: Character) = "meet-${character.id}"
+
+    private fun chatCardId(character: Character) = CHAT_CARD_PREFIX + character.id
 
     private fun checkInCardId(character: Character) = "checkin-${character.id}"
 }

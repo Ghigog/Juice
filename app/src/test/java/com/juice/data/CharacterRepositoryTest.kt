@@ -13,9 +13,12 @@ import com.juice.core.character.CharacterState
 import java.io.File
 import com.juice.core.character.Characters
 import com.juice.core.character.CoachTask
+import com.juice.core.character.Pace
+import com.juice.core.character.TaskProgress
 import com.juice.core.intake.ItemType
 import com.juice.core.memory.Memory
 import com.juice.core.model.Item
+import com.juice.core.model.ItemStatus
 import com.juice.core.routine.Cadence
 import java.time.Clock
 import java.time.DayOfWeek
@@ -112,12 +115,13 @@ class CharacterRepositoryTest {
         characters.dismiss(jim)
         characters.restore(jim)
         items.save(Item("checkin-jim", ItemType.Task, "Check in", characterId = jim.id))
-        assertEquals(4, items.byCharacter(jim.id).size)
+        // Meet, check-in and chat cards, and the two tasks.
+        assertEquals(5, items.byCharacter(jim.id).size)
 
         characters.disable(jim)
         characters.unlockAtLevel(jim, 9)
 
-        assertEquals(4, items.byCharacter(jim.id).size)
+        assertEquals(5, items.byCharacter(jim.id).size)
         assertEquals(other.copy(createdAt = items.get("mine")?.createdAt), items.get("mine"))
         assertEquals(true, characters.state(jim.id).disabled)
     }
@@ -333,5 +337,96 @@ class CharacterRepositoryTest {
         characters.reset(jim, 100)
         assertNull(items.get("r1"))
         assertEquals(listOf("main"), categories.observe().first().map { it.id })
+    }
+
+    private val met = Instant.parse("2026-10-01T00:00:00Z")
+    private fun cards() = runBlocking { items.byCharacter("jim").filter { it.status == ItemStatus.Active && characters.cardKind(it) != null }.map { it.id } }
+
+    @Test
+    fun aMetCoachAlwaysHasOneCardToTalkTo() = runBlocking {
+        characters.ensureChatCard(jim)
+        assertEquals(emptyList(), cards())
+        characters.meet(jim)
+        assertEquals(listOf("chat-jim"), cards())
+        assertEquals(jimCategory, items.get("chat-jim")!!.categoryId)
+        items.complete("chat-jim")
+        characters.recordConversation("jim", met)
+        assertEquals(listOf("chat-jim"), cards())
+        assertTrue(characters.createCheckInIfDue(jim, met.plusSeconds(14L * 24 * 3600)))
+        assertEquals(listOf("checkin-jim"), cards())
+        items.archive("checkin-jim")
+        characters.dismissCheckIn("jim", met.plusSeconds(14L * 24 * 3600))
+        assertEquals(listOf("chat-jim"), cards())
+        assertFalse(characters.createCheckInIfDue(jim, met.plusSeconds(15L * 24 * 3600)))
+        assertTrue(characters.createCheckInIfDue(jim, met.plusSeconds(28L * 24 * 3600)))
+    }
+
+    @Test
+    fun aUsedCheckInCardDoesNotStopTheNextOne() = runBlocking {
+        characters.recordConversation("jim", met)
+        assertTrue(characters.createCheckInIfDue(jim, met.plusSeconds(14L * 24 * 3600)))
+        items.complete("checkin-jim")
+        characters.recordConversation("jim", met.plusSeconds(14L * 24 * 3600))
+        assertTrue(characters.createCheckInIfDue(jim, met.plusSeconds(28L * 24 * 3600)))
+    }
+
+    @Test
+    fun theChatCardGoesWithADeletedCategoryAndStaysOutOfTheRecap() = runBlocking {
+        characters.meet(jim)
+        assertEquals(emptyList(), items.recapItems(met))
+        categories.delete(jimCategory)
+        characters.ensureChatCard(jim)
+        assertEquals(emptyList(), cards())
+    }
+
+    @Test
+    fun finishingAConversationTakesAwayTheMeetCardStillWaiting() = runBlocking {
+        characters.unlockAtLevel(jim, 5)
+        characters.meet(jim)
+        assertEquals(setOf("meet-jim", "chat-jim"), cards().toSet())
+        characters.recordConversation("jim", met)
+        assertEquals(listOf("chat-jim"), cards())
+    }
+
+    @Test
+    fun ticksAndMissesAreCountedAndAnUndoTakesTheTickBack() = runBlocking {
+        val timed = ItemRepository(db.itemDao()) { met.plusSeconds(60) }
+        val repo = CharacterRepository(CharacterStore(ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("characters-test", Context.MODE_PRIVATE)), timed, categories = categories)
+        repo.createTasks("jim", listOf(CoachTask.Add("Run", daily)), today) { "r1" }
+        repo.recordConversation("jim", met)
+        val run = timed.get("r1")!!
+        timed.saveOccurrence(run, run.advance(today), done = true, today)
+        assertEquals(1, repo.progress("jim").done)
+        timed.saveUndone(run, today)
+        assertEquals(0, repo.progress("jim").done)
+        timed.saveOccurrence(run, run.advance(today), done = true, today)
+        // Due the next three days, none ticked.
+        timed.skipMissedRoutines(today.plusDays(4), ZoneOffset.UTC)
+        val progress = repo.progress("jim")
+        assertEquals(listOf(TaskProgress("Run", "Every day", 1, 3)), progress.tasks)
+        assertEquals(Pace.Struggling, progress.pace)
+        assertTrue(repo.createCheckInIfDue(jim, met.plusSeconds(4L * 24 * 3600)))
+    }
+
+    @Test
+    fun aDisabledCoachKeepsNoCountOfMisses() = runBlocking {
+        val hidden = ItemRepository(db.itemDao(), hiddenCharacterIds = { setOf("jim") }) { met.plusSeconds(60) }
+        characters.createTasks("jim", listOf(CoachTask.Add("Run", daily)), today) { "r1" }
+        hidden.skipMissedRoutines(today.plusDays(3), ZoneOffset.UTC)
+        assertEquals(emptyList(), hidden.history())
+    }
+
+    @Test
+    fun aFinishedOneOffCountsOnceAndDeletingTheCoachKeepsTheHistory() = runBlocking {
+        characters.meet(jim)
+        characters.recordConversation("jim", met)
+        characters.createTasks("jim", listOf(CoachTask.Once("Buy shoes")), today) { "o1" }
+        items.complete("o1")
+        items.complete("chat-jim")
+        val progress = characters.progress("jim")
+        assertEquals(0, progress.done)
+        assertEquals(listOf("Buy shoes"), progress.finishedOnce)
+        characters.deleteCharacter("jim")
+        assertEquals(listOf("Buy shoes"), items.history().map { it.title })
     }
 }
