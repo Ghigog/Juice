@@ -109,4 +109,12 @@ class JuiceDatabaseMigrationTest {
         assertEquals(listOf<String?>(null, stamp), db.column("SELECT completedAtMillis FROM items ORDER BY id"))
         assertEquals(listOf<String?>(null, stamp), db.column("SELECT createdAtMillis FROM items ORDER BY id"))
     }
+
+    @Test
+    fun addCoachLogStartsEmptyAndKeepsTheCards() {
+        val db = database(base, task)
+        JuiceDatabase.addCoachLog.migrate(db)
+        assertEquals(emptyList(), db.column("SELECT itemId FROM coach_log"))
+        assertEquals(listOf<String?>("a"), db.column("SELECT id FROM items"))
+    }
 }

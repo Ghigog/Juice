@@ -2,6 +2,8 @@ package com.juice.coach
 
 import com.juice.core.character.Character
 import com.juice.core.character.Characters
+import com.juice.core.character.CheckInPrompt
+import com.juice.core.character.CoachProgress
 import com.juice.core.character.CoachProposal
 import com.juice.core.character.CoachProposalResult
 import com.juice.core.character.CoachTask
@@ -17,6 +19,9 @@ import com.juice.data.ConversationStore
 import com.juice.data.MemoryStore
 import com.juice.groq.GroqTransport
 import java.io.IOException
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
 
 sealed interface CoachReply {
     data class Reply(val text: String, val expression: Expression = Expression.NEUTRAL) : CoachReply
@@ -41,10 +46,14 @@ sealed interface CoachFinish {
     data class Rejected(val reason: String) : CoachFinish
 }
 
+/** The turn that asks the coach for its proposal; it and the JSON after it are kept for the model but never shown. */
+private const val PROPOSAL_REQUEST = "Please propose the tasks we agreed as JSON only."
+
 /**
- * One conversation with [character]. What the characters remember (from [memoryStore]) and the player's current [coachTasks] go into the
+ * One conversation with [character]: the first interview, or a check-in once there has been one ([lastConversationAt]),
+ * where the coach speaks first about the player's [progress]. One left unfinished is picked up where it stopped. What the characters remember (from [memoryStore]) and the player's current [coachTasks] go into the
  * system prompt, so a check-in builds on what was agreed. The conversation is saved to [store] after each successful
- * turn, and the notes are updated once a proposal is accepted.
+ * turn, after the finished ones before it, and the notes are updated once a proposal is accepted.
  */
 class CoachConversation(
     private val character: Character,
@@ -53,14 +62,74 @@ class CoachConversation(
     private val memoryStore: MemoryStore,
     private val onDeviceOnly: suspend () -> Boolean,
     private val coachTasks: suspend () -> List<Item>,
+    private val lastConversationAt: Instant? = null,
+    private val progress: suspend () -> CoachProgress = { CoachProgress() },
+    private val clock: Clock = Clock.systemDefaultZone(),
 ) {
-    private val earlier = store.load(character.id)
-    private val messages = mutableListOf<ChatMessage>()
-    /** Indices in [messages] of the proposal JSON replies, which are replayed as they are. */
-    private val proposalReplies = mutableSetOf<Int>()
+    private val checkIn = lastConversationAt != null
 
-    /** The expression of the coach's last message in the earlier history, neutral if there is none. */
-    val lastExpression: Expression = earlier.lastOrNull { it.role == "assistant" }?.expression ?: Expression.NEUTRAL
+    /** The finished conversations. */
+    private val past: List<ChatMessage>
+
+    /** This conversation, with what was already said if it was left unfinished. */
+    private val messages: MutableList<ChatMessage>
+
+    init {
+        var saved = store.load(character.id)
+        // A chat saved before the ends were marked: with a conversation on record, it is that finished one.
+        if (checkIn && saved.isNotEmpty() && saved.none { it.ends }) saved = saved.dropLast(1) + saved.last().copy(ends = true)
+        val open = saved.indexOfLast { it.ends } + 1
+        past = saved.take(open)
+        messages = saved.drop(open).toMutableList()
+    }
+
+    /** The turns of the finished conversations that the player saw. */
+    val earlier: List<ChatMessage> get() = past.shown()
+
+    /** The turns of this conversation that the player saw. */
+    val current: List<ChatMessage> get() = messages.shown()
+
+    /** The expression of the coach's last message in the saved history, neutral if there is none. */
+    val lastExpression: Expression = (past + messages).lastOrNull { it.role == "assistant" }?.expression ?: Expression.NEUTRAL
+
+    /** True when the coach should speak first: a check-in in which nothing has been said yet. */
+    val coachOpens: Boolean get() = checkIn && messages.isEmpty()
+
+    /** Asks the coach for its first words in a check-in. */
+    suspend fun open(): CoachReply {
+        if (client == null || onDeviceOnly()) return CoachReply.CloudRequired
+        return try {
+            val raw = client.chat(systemPrompt(), replayed()).trimEnd().removeSuffix(READY_TAG).trimEnd()
+            val (expression, parsed) = Expression.parse(raw)
+            val text = OneQuestion.trim(parsed)
+            messages += ChatMessage("assistant", text, expression)
+            save()
+            CoachReply.Reply(text, expression)
+        } catch (e: Exception) {
+            CoachReply.Error(GroqTransport.reason(e))
+        }
+    }
+
+    /** Marks this conversation finished, so the next one starts anew. Best effort: a failed write leaves it open. */
+    fun end() {
+        if (messages.isEmpty()) return
+        messages[messages.lastIndex] = messages.last().copy(ends = true)
+        try {
+            save()
+        } catch (e: IOException) {
+            // It stays open in the file.
+        } catch (e: IllegalStateException) {
+            // ConversationStore.save could not replace the file.
+        }
+    }
+
+    private fun save() = store.save(character.id, past + messages)
+
+    private fun List<ChatMessage>.shown(): List<ChatMessage> = filterIndexed { i, m -> !isProposalRequest(m) && !isProposalReply(i) }
+
+    private fun isProposalRequest(message: ChatMessage) = message.role == "user" && message.content == PROPOSAL_REQUEST
+
+    private fun List<ChatMessage>.isProposalReply(index: Int) = index > 0 && this[index].role == "assistant" && isProposalRequest(this[index - 1])
 
     suspend fun cloudRequired(): Boolean = client == null || onDeviceOnly()
 
@@ -75,7 +144,7 @@ class CoachConversation(
             val text = if (ready) parsed else OneQuestion.trim(parsed)
             messages += turn.last()
             messages += ChatMessage("assistant", text, expression)
-            store.save(character.id, messages)
+            save()
             if (!ready) return CoachReply.Reply(text, expression)
             when (val proposal = finish()) {
                 is CoachFinish.Proposal -> CoachReply.Proposal(text, expression, proposal.tasks)
@@ -90,15 +159,14 @@ class CoachConversation(
 
     suspend fun finish(): CoachFinish {
         if (client == null || onDeviceOnly()) return CoachFinish.CloudRequired
-        val ask = ChatMessage("user", "Please propose the tasks we agreed as JSON only.")
+        val ask = ChatMessage("user", PROPOSAL_REQUEST)
         return try {
             val json = client.chat(systemPrompt(), replayed() + ask, jsonMode = true)
             when (val result = CoachProposal.validate(json, coachTasks().map { it.id }.toSet())) {
                 is CoachProposalResult.Valid -> {
                     messages += ask
-                    proposalReplies += messages.size
                     messages += ChatMessage("assistant", json)
-                    store.save(character.id, messages)
+                    save()
                     updateMemory()
                     CoachFinish.Proposal(result.tasks)
                 }
@@ -109,10 +177,11 @@ class CoachConversation(
         }
     }
 
-    /** [messages] as the client should see them: each chat reply from the coach carries its tag, as the prompt tells the model to write it. */
-    private fun replayed(): List<ChatMessage> = messages.mapIndexed { i, m ->
-        if (m.role == "assistant" && i !in proposalReplies) m.copy(content = "${m.expression.tag} ${m.content}") else m
-    }
+    /** [messages] as the client should see them, after the request that opened a check-in: each chat reply from the coach carries its tag, as the prompt tells the model to write it. */
+    private fun replayed(): List<ChatMessage> =
+        (if (checkIn) listOf(ChatMessage("user", CheckInPrompt.OPENING_REQUEST)) else emptyList()) + messages.mapIndexed { i, m ->
+            if (m.role == "assistant" && !messages.isProposalReply(i)) m.copy(content = "${m.expression.tag} ${m.content}") else m
+        }
 
     private suspend fun systemPrompt(): String = buildString {
         append(character.personaPrompt).append("\n\n").append(CoachVoice.PROMPT)
@@ -123,6 +192,7 @@ class CoachConversation(
         }
         val memory = MemoryPrompt.promptSection(memoryStore.load(), character.id)
         if (memory.isNotEmpty()) append("\n").append(memory).append("\n")
+        lastConversationAt?.let { append("\n\n").append(CheckInPrompt.section(progress(), Duration.between(it, clock.instant()).toDays())) }
     }.trimEnd()
 
     /** Best effort: a failed or invalid update leaves the stored notes as they were. */

@@ -49,7 +49,27 @@ class ItemRepository(
      * stamped here: createdAt on first save, completedAt on completing (cleared by an undo; a Routine
      * keeps the one it carries), doneAt on a step newly ticked.
      */
-    suspend fun save(item: Item) = writes.withLock {
+    suspend fun save(item: Item) = writes.withLock { write(item) }
+
+    /** Saves [advanced], the coach Routine [occurrence] moved on to its next due day, and logs whether it was [done]. */
+    suspend fun saveOccurrence(occurrence: Item, advanced: Item, done: Boolean, today: LocalDate) = writes.withLock {
+        write(advanced)
+        entry(occurrence, occurrence.nextDueOn ?: today, done)?.let { dao.log(it) }
+    }
+
+    /** Saves [item] as it was before it was finished, and forgets what was logged for that occurrence. */
+    suspend fun saveUndone(item: Item, today: LocalDate) = writes.withLock {
+        write(item)
+        if (item.characterId != null) dao.unlog(item.id, (item.nextDueOn ?: today).toEpochDay())
+    }
+
+    /** What was logged for the Routines of [characterId] since [since]. */
+    suspend fun coachLog(characterId: String, since: Instant): List<CoachLogEntity> = dao.coachLog(characterId, since.toEpochMilli())
+
+    private fun entry(item: Item, day: LocalDate, done: Boolean): CoachLogEntity? =
+        item.characterId?.let { CoachLogEntity(item.id, day.toEpochDay(), it, done, clock().toEpochMilli()) }
+
+    private suspend fun write(item: Item) {
         val stored = dao.get(item.id)
         val now = clock()
         val before = stored?.toItem()
@@ -84,7 +104,10 @@ class ItemRepository(
     /** Every card and regular task that belongs to [characterId], whatever its status. */
     suspend fun byCharacter(characterId: String): List<Item> = dao.byCharacter(characterId).map { it.toItem() }
 
-    suspend fun deleteByCharacter(characterId: String) = writes.withLock { dao.deleteByCharacter(characterId) }
+    suspend fun deleteByCharacter(characterId: String) = writes.withLock {
+        dao.deleteByCharacter(characterId)
+        dao.deleteCoachLog(characterId)
+    }
 
     suspend fun delete(id: String) = writes.withLock {
         dao.delete(id)
@@ -130,13 +153,13 @@ class ItemRepository(
 
     /** Items for a Recap: not archived, and either still active or completed at or after [since]. */
     suspend fun recapItems(since: Instant): List<Item> =
-        dao.recapItems(since.toEpochMilli()).map { it.toItem() }.visible()
+        dao.recapItems(since.toEpochMilli()).map { it.toItem() }.visible().filterNot { it.isChatCard }
 
     /** Every Active Routine, whatever its next due day, re-emitted whenever they change. */
     fun observeRoutines(): Flow<List<Item>> = dao.observeRoutines().visible()
 
     fun observeRecapItems(since: Instant): Flow<List<Item>> =
-        dao.observeRecapItems(since.toEpochMilli()).visible()
+        dao.observeRecapItems(since.toEpochMilli()).visible().map { list -> list.filterNot { it.isChatCard } }
 
     private fun List<Item>.visible(): List<Item> = hiddenCharacterIds().let { hidden -> filter { it.characterId !in hidden } }
 
@@ -187,7 +210,7 @@ class ItemRepository(
 
     /**
      * A Routine whose due day passed without a tick or a dismiss is let go for that day: it moves to its first due day on
-     * or after [today], earning and costing nothing, so the next occurrence comes in instead of the missed one staying.
+     * or after [today], earning and costing nothing (a coach's one is logged as missed), so the next occurrence comes in instead of the missed one staying.
      */
     suspend fun skipMissedRoutines(today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()) {
         dao.routines().map { it.toItem() }.forEach { item ->
@@ -195,7 +218,14 @@ class ItemRepository(
             val due = item.nextDueOn ?: return@forEach
             if (!due.isBefore(today)) return@forEach
             val next = cadence.catchUp(due, today)
-            save(item.copy(nextDueOn = next, deadline = cadence.deadlineOn(next, zone)))
+            writes.withLock {
+                write(item.copy(nextDueOn = next, deadline = cadence.deadlineOn(next, zone)))
+                // A coach the person switched off is not keeping count.
+                if (item.characterId !in hiddenCharacterIds()) {
+                    generateSequence(due) { cadence.nextDueAfter(it) }.takeWhile { it.isBefore(today) }
+                        .forEach { day -> entry(item, day, done = false)?.let { dao.logIfAbsent(it) } }
+                }
+            }
         }
     }
 

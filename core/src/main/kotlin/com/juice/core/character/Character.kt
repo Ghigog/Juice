@@ -1,7 +1,7 @@
 package com.juice.core.character
 
 /**
- * A persona the player can meet, unlocked at [unlockLevel] and checking in every [checkInIntervalDays].
+ * A persona the player can meet, unlocked at [unlockLevel] and checking in at least every [checkInIntervalDays].
  * [openingLine] is the character's own greeting; [mutterPitch] is the SoundPool rate of its muttering (0.5..2.0).
  * [hobby] is what a player-created character is about; null for built-ins.
  */

@@ -22,6 +22,7 @@ class CharacterStore(private val prefs: SharedPreferences) {
             dismissed = prefs.getBoolean("$characterId.dismissed", false),
             disabled = prefs.getBoolean("$characterId.disabled", false),
             lastConversationAt = prefs.getLong("$characterId.lastConversationAt", NONE).takeIf { it != NONE }?.let(Instant::ofEpochMilli),
+            checkInDismissedAt = prefs.getLong("$characterId.checkInDismissedAt", NONE).takeIf { it != NONE }?.let(Instant::ofEpochMilli),
         )
     }
 
@@ -31,6 +32,7 @@ class CharacterStore(private val prefs: SharedPreferences) {
             .putBoolean("$characterId.dismissed", state.dismissed)
             .putBoolean("$characterId.disabled", state.disabled)
             .putLong("$characterId.lastConversationAt", state.lastConversationAt?.toEpochMilli() ?: NONE)
+            .putLong("$characterId.checkInDismissedAt", state.checkInDismissedAt?.toEpochMilli() ?: NONE)
             .apply()
     }
 

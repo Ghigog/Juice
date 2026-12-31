@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import com.juice.core.notify.DeadlineNudge
 import com.juice.core.notify.deadlineNudge
+import com.juice.data.isChatCard
 import kotlinx.coroutines.launch
 
 /** How often the handle's spin is recomputed while a deadline is incoming. */
@@ -184,9 +185,10 @@ class OverlayService : Service() {
                     repository.resyncReminders()
                     repository.observeActive(day)
                 }
-                active.collect {
-                    openItems = it.size
-                    activeItems.value = it
+                active.collect { list ->
+                    // The chat cards always wait in the coaches' categories; they are not something left to do.
+                    openItems = list.count { !it.isChatCard }
+                    activeItems.value = list
                     handle?.slices = SliceLogoPainter.sliceCount(openItems)
                 }
             }

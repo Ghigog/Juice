@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -97,6 +98,7 @@ const val TAG_COACH_CONFIRM = "coach_confirm"
 const val TAG_COACH_CANCEL = "coach_cancel"
 const val TAG_COACH_HISTORY_BUTTON = "coach_history_button"
 const val TAG_COACH_HISTORY = "coach_history"
+const val TAG_COACH_HISTORY_SCRIM = "coach_history_scrim"
 const val TAG_COACH_LINE = "coach_line"
 
 /** How long the player's own words stay in the box before the coach starts thinking. */
@@ -123,7 +125,14 @@ private val SHRINK_FROM = 300.dp
  * and Cancel in place of the input. With [animate] false (reduce motion) the face holds still and nothing slides.
  */
 @Composable
-internal fun CoachChat(chat: CoachChatState, hud: Hud, modifier: Modifier = Modifier, animate: Boolean = true) {
+internal fun CoachChat(
+    chat: CoachChatState,
+    hud: Hud,
+    modifier: Modifier = Modifier,
+    animate: Boolean = true,
+    /** Keeps the chat clear of the bars and keyboard; the history's dark backdrop and sheet still reach the edges. */
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+) {
     var historyOpen by remember { mutableStateOf(false) }
     var thinking by remember { mutableStateOf(false) }
     LaunchedEffect(chat.busy) {
@@ -133,52 +142,54 @@ internal fun CoachChat(chat: CoachChatState, hud: Hud, modifier: Modifier = Modi
             thinking = true
         }
     }
-    val showingYou = chat.busy && !thinking
-    val expression = if (chat.busy && thinking) Expression.THINKING else chat.expression
+    val showingYou = chat.busy && !thinking && !chat.greeting
+    val expression = if (chat.busy && !showingYou) Expression.THINKING else chat.expression
     val face = rememberFaceAnimator(chat.character, expression, animate)
     LaunchedEffect(showingYou) { if (showingYou) face.glance(-4f, 4f) }
     val shadow = FaceColors.of(chat.character)
     val proposal = chat.proposal
 
-    BoxWithConstraints(modifier.testTag(TAG_COACH_CHAT)) {
-        // Short chats (the keyboard is up) keep the input in full and shrink the face and box, as the Capture field does.
-        val roomy = maxHeight >= FULL_HEIGHT
-        val fit = ((maxHeight - SHRINK_FROM) / (FULL_HEIGHT - SHRINK_FROM)).coerceIn(0f, 1f)
-        val faceSize = lerp(COMPACT_FACE_SIZE, FACE_SIZE, fit)
-        val overlap = lerp(COMPACT_FACE_OVERLAP, FACE_OVERLAP, fit)
-        val boxMin = lerp(COMPACT_BOX_MIN, 170.dp, fit)
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
-            if (roomy) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    HistoryButton { historyOpen = true }
+    Box(modifier.testTag(TAG_COACH_CHAT)) {
+        BoxWithConstraints(Modifier.padding(contentPadding)) {
+            // Short chats (the keyboard is up) keep the input in full and shrink the face and box, as the Capture field does.
+            val roomy = maxHeight >= FULL_HEIGHT
+            val fit = ((maxHeight - SHRINK_FROM) / (FULL_HEIGHT - SHRINK_FROM)).coerceIn(0f, 1f)
+            val faceSize = lerp(COMPACT_FACE_SIZE, FACE_SIZE, fit)
+            val overlap = lerp(COMPACT_FACE_OVERLAP, FACE_OVERLAP, fit)
+            val boxMin = lerp(COMPACT_BOX_MIN, 170.dp, fit)
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
+                if (roomy) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        HistoryButton { historyOpen = true }
+                    }
+                    Spacer(Modifier.weight(1f))
                 }
-                Spacer(Modifier.weight(1f))
-            }
-            Box(Modifier.fillMaxWidth().then(if (roomy) Modifier else Modifier.weight(1f, fill = false))) {
-                Box(Modifier.padding(top = faceSize - overlap).fillMaxWidth()) {
-                    DialogueBox(chat, hud, face, showingYou, thinking && chat.busy, boxMin, Modifier.padding(top = 15.dp))
-                    NameTag(
-                        name = if (showingYou) stringResource(R.string.coach_you) else chat.character.name,
-                        background = if (showingYou) Color.White else hud.accent,
-                        animate = animate,
-                        modifier = Modifier.align(Alignment.TopStart).padding(start = 20.dp),
+                Box(Modifier.fillMaxWidth().then(if (roomy) Modifier else Modifier.weight(1f, fill = false))) {
+                    Box(Modifier.padding(top = faceSize - overlap).fillMaxWidth()) {
+                        DialogueBox(chat, hud, face, showingYou, chat.busy && !showingYou, boxMin, Modifier.padding(top = 15.dp))
+                        NameTag(
+                            name = if (showingYou) stringResource(R.string.coach_you) else chat.character.name,
+                            background = if (showingYou) Color.White else hud.accent,
+                            animate = animate,
+                            modifier = Modifier.align(Alignment.TopStart).padding(start = 20.dp),
+                        )
+                    }
+                    val description = stringResource(R.string.coach_face_description, chat.character.name, expression.name.lowercase())
+                    AnimatedCharacterFace(
+                        face, shadow,
+                        Modifier.align(Alignment.TopEnd).offset(x = 10.dp).size(faceSize).testTag(TAG_COACH_FACE),
+                        description,
                     )
                 }
-                val description = stringResource(R.string.coach_face_description, chat.character.name, expression.name.lowercase())
-                AnimatedCharacterFace(
-                    face, shadow,
-                    Modifier.align(Alignment.TopEnd).offset(x = 10.dp).size(faceSize).testTag(TAG_COACH_FACE),
-                    description,
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            if (proposal != null) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillButton(stringResource(R.string.coach_cancel), JuiceColors.white(0.14f), Color.White, Modifier.weight(1f).testTag(TAG_COACH_CANCEL)) { chat.cancel() }
-                    PillButton(stringResource(R.string.coach_confirm), hud.accent, JuiceColors.Ink, Modifier.weight(1f).testTag(TAG_COACH_CONFIRM)) { chat.confirm() }
+                Spacer(Modifier.height(12.dp))
+                if (proposal != null) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillButton(stringResource(R.string.coach_cancel), JuiceColors.white(0.14f), Color.White, Modifier.weight(1f).testTag(TAG_COACH_CANCEL)) { chat.cancel() }
+                        PillButton(stringResource(R.string.coach_confirm), hud.accent, JuiceColors.Ink, Modifier.weight(1f).testTag(TAG_COACH_CONFIRM)) { chat.confirm() }
+                    }
+                } else {
+                    Input(chat, hud)
                 }
-            } else {
-                Input(chat, hud)
             }
         }
         AnimatedVisibility(
@@ -186,7 +197,7 @@ internal fun CoachChat(chat: CoachChatState, hud: Hud, modifier: Modifier = Modi
             enter = if (animate) fadeIn(tween(160)) else EnterTransition.None,
             exit = if (animate) fadeOut(tween(160)) else ExitTransition.None,
         ) {
-            History(chat, hud, animate) { historyOpen = false }
+            History(chat, hud, animate, contentPadding.calculateBottomPadding()) { historyOpen = false }
         }
     }
 }
@@ -311,8 +322,8 @@ private fun HistoryButton(onClick: () -> Unit) {
 
 /** The whole conversation in a sheet over the chat; a tap outside it or the close button closes it. */
 @Composable
-private fun History(chat: CoachChatState, hud: Hud, animate: Boolean, onClose: () -> Unit) {
-    val shown = listOf(CoachChatLine(true, chat.character.openingLine)) + chat.messages
+private fun History(chat: CoachChatState, hud: Hud, animate: Boolean, bottomInset: Dp, onClose: () -> Unit) {
+    val shown = listOf(CoachChatLine(true, chat.character.openingLine)) + chat.earlier + chat.messages
     val list = rememberLazyListState()
     LaunchedEffect(Unit) { list.scrollToItem(shown.lastIndex.coerceAtLeast(0)) }
     var raised by remember { mutableStateOf(!animate) }
@@ -323,6 +334,7 @@ private fun History(chat: CoachChatState, hud: Hud, animate: Boolean, onClose: (
             Modifier
                 .matchParentSize()
                 .background(Color.Black.copy(alpha = 0.45f))
+                .testTag(TAG_COACH_HISTORY_SCRIM)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
         )
         AnimatedVisibility(
@@ -337,7 +349,7 @@ private fun History(chat: CoachChatState, hud: Hud, animate: Boolean, onClose: (
                     .clip(JuiceShapes.SheetTop)
                     .background(JuiceColors.Sheet)
                     .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }
-                    .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 20.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = maxOf(20.dp, bottomInset))
                     .testTag(TAG_COACH_HISTORY),
             ) {
                 Box(Modifier.align(Alignment.CenterHorizontally).width(44.dp).height(5.dp).clip(JuiceShapes.Capsule).background(JuiceColors.white(0.3f)))
@@ -463,6 +475,7 @@ private fun Proposal(chat: CoachChatState, tasks: List<CoachTask>, hud: Hud) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(stringResource(R.string.coach_proposal_title), fontWeight = FontWeight.Bold, color = hud.accent)
+        if (tasks.isEmpty()) Text(stringResource(R.string.coach_proposal_keep), fontSize = JuiceType.Chat, color = Color.White)
         // One-offs are listed apart from the routine changes, after them.
         tasks.sortedBy { it is CoachTask.Once }.forEach { task ->
             val line = when (task) {

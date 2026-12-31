@@ -51,6 +51,22 @@ interface ItemDao {
     @Query("SELECT * FROM items WHERE status = 'Active' AND (categoryId = :mainId OR cadence IS NOT NULL) AND (nextDueOn IS NULL OR nextDueOn <= :todayEpochDay) ORDER BY starredAtMillis IS NULL, starredAtMillis, position, rowid")
     fun observeMain(todayEpochDay: Long, mainId: String): Flow<List<ItemEntity>>
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun log(entry: CoachLogEntity)
+
+    /** Logs [entry] unless its occurrence is already there, so a tick is never turned into a miss. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun logIfAbsent(entry: CoachLogEntity)
+
+    @Query("SELECT * FROM coach_log WHERE characterId = :characterId AND atMillis >= :sinceMillis")
+    suspend fun coachLog(characterId: String, sinceMillis: Long): List<CoachLogEntity>
+
+    @Query("DELETE FROM coach_log WHERE itemId = :itemId AND day = :day")
+    suspend fun unlog(itemId: String, day: Long)
+
+    @Query("DELETE FROM coach_log WHERE characterId = :characterId")
+    suspend fun deleteCoachLog(characterId: String)
+
     @Query("SELECT * FROM items WHERE status = 'Active'")
     suspend fun allActive(): List<ItemEntity>
 

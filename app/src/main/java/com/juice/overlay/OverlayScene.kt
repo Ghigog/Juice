@@ -82,7 +82,9 @@ internal class OverlayScene(
         scope.launch {
             characters.moveCoachCardsOutOfMain()
             unlockCharacters(session.level)
-            characters.registry().all().forEach { characters.createCheckInIfDue(it, clock.instant()) }
+            characters.registry().all().forEach {
+                if (!characters.createCheckInIfDue(it, clock.instant())) characters.ensureChatCard(it)
+            }
         }
         feedback.play(FeedbackEvent.OPEN)
         groqKey.loadMasked()

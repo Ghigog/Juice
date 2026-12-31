@@ -11,7 +11,7 @@ import com.juice.core.model.ItemStatus
 import com.juice.core.model.Step
 import java.time.Clock
 
-@Database(entities = [ItemEntity::class, CategoryEntity::class], version = 11, exportSchema = true)
+@Database(entities = [ItemEntity::class, CategoryEntity::class, CoachLogEntity::class], version = 12, exportSchema = true)
 abstract class JuiceDatabase : RoomDatabase() {
     abstract fun itemDao(): ItemDao
     abstract fun categoryDao(): CategoryDao
@@ -84,6 +84,16 @@ abstract class JuiceDatabase : RoomDatabase() {
             }
         }
 
+        /** Every tick and miss of a coach's Routines from now on; earlier ones were never recorded. */
+        internal val addCoachLog = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS coach_log (itemId TEXT NOT NULL, day INTEGER NOT NULL, characterId TEXT NOT NULL, " +
+                        "done INTEGER NOT NULL, atMillis INTEGER NOT NULL, PRIMARY KEY(itemId, day))",
+                )
+            }
+        }
+
         /** Child Task cards become steps of their Project; the parentId column goes. */
         internal val stepsInsideProjects = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -129,7 +139,7 @@ abstract class JuiceDatabase : RoomDatabase() {
         /** Every registered migration, in version order; [clock] stamps the rows the 6→7 step has no time for. */
         internal fun migrations(clock: Clock): Array<Migration> = arrayOf(
             addEditedFields, addCompletionCondition, stepsInsideProjects, addPosition, addCadence,
-            addTimesAndCharacterId(clock), addStarredAt, addNotification, addCategories, addCategoryColour,
+            addTimesAndCharacterId(clock), addStarredAt, addNotification, addCategories, addCategoryColour, addCoachLog,
         )
 
         /** A database file called [name] with every registered migration; never falls back to wiping data. */

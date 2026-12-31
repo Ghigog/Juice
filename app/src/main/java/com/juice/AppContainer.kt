@@ -6,6 +6,7 @@ import com.juice.coach.CoachConversation
 import com.juice.core.character.Character
 import com.juice.core.intake.ItemType
 import com.juice.core.model.Item
+import com.juice.core.model.ItemStatus
 import com.juice.core.intake.GroqKey
 import com.juice.core.progression.Progression
 import com.juice.data.CategoryRepository
@@ -86,7 +87,7 @@ open class AppContainer(
     }
 
     /** The player's routine items for [characterId], which the coach names in its prompt and proposals. */
-    suspend fun coachTasks(characterId: String): List<Item> = items.byCharacter(characterId).filter { it.type == ItemType.Routine }
+    suspend fun coachTasks(characterId: String): List<Item> = items.byCharacter(characterId).filter { it.type == ItemType.Routine && it.status == ItemStatus.Active }
 
     fun coachConversationFor(character: Character): CoachConversation = CoachConversation(
         character,
@@ -95,6 +96,9 @@ open class AppContainer(
         memoryStore,
         onDeviceOnly = { settings.current().onDeviceOnly },
         coachTasks = { coachTasks(character.id) },
+        lastConversationAt = characterStore.load(character.id).lastConversationAt,
+        progress = { characters.progress(character.id) },
+        clock = clock,
     )
 
     fun characterSettings(scope: CoroutineScope): CharacterSettings =
