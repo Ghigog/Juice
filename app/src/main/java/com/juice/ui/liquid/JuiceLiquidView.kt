@@ -118,7 +118,7 @@ class JuiceLiquidView internal constructor(
     // ---------- rendering resources ----------
     /**
      * The particle field. The blobs overlap a dozen deep but are soft, so they are painted at [FIELD_DETAIL] of the
-     * shading's resolution: a quarter of the pixels, for the same picture.
+     * shading's resolution: an eighth of the pixels, for the same picture.
      */
     private val fieldNode = RenderNode("juice-field").apply { setUseCompositingLayer(true, null) }
     /** The field scaled up to the quality's field scale and shaded there by the AGSL effect. */
@@ -141,7 +141,7 @@ class JuiceLiquidView internal constructor(
     }
     private var shaderDirty = true
     private val kernel = kernelBitmap()
-    /** Every particle in one draw: white falloff texture, tinted per vertex (R juice, G speed, B foam), added up. */
+    /** Every particle in one draw: white falloff texture, tinted per vertex (R juice, B foam), added up. */
     private val stamp = Paint().apply {
         blendMode = BlendMode.PLUS; isFilterBitmap = true
         shader = BitmapShader(kernel, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
@@ -417,7 +417,7 @@ class JuiceLiquidView internal constructor(
         val fs = fieldScale()
         val scale = density * fs
 
-        // 1. every particle into the field in one draw (additive: R juice, G speed, B foam)
+        // 1. every particle into the field in one draw (additive: R juice, B foam)
         stampParticles(f, Float.MAX_VALUE)
         val rc = fieldNode.beginRecording()
         rc.scale(scale * FIELD_DETAIL, scale * FIELD_DETAIL)
@@ -429,9 +429,9 @@ class JuiceLiquidView internal constructor(
         shadeNode.endRecording()
 
         // 2. threshold and shade with AGSL, at the quality's field scale
-        if (shaderDirty || f.loose != shadedLoose) {
-            shade(composite, shadeNode, scale, f.loose)
-            shadedLoose = f.loose
+        if (shaderDirty || f.loose != shadedLoose || f.shimmer != shadedShimmer || f.downX != shadedDownX || f.downY != shadedDownY) {
+            shade(composite, shadeNode, scale, f)
+            shadedLoose = f.loose; shadedShimmer = f.shimmer; shadedDownX = f.downX; shadedDownY = f.downY
             shaderDirty = false
         }
         val lc = liquidNode.beginRecording()
@@ -451,13 +451,16 @@ class JuiceLiquidView internal constructor(
         stats.drew(System.nanoTime() - t0, quality)
     }
 
-    private var shadedLoose = 0f
+    private var shadedLoose = 0f; private var shadedShimmer = 0f
+    private var shadedDownX = 0f; private var shadedDownY = 0f
 
-    private fun shade(composite: RuntimeShader, node: RenderNode, scale: Float, loose: Float) {
+    private fun shade(composite: RuntimeShader, node: RenderNode, scale: Float, f: LiquidFrame) {
         composite.setFloatUniform("size", node.width.toFloat(), node.height.toFloat())
         composite.setFloatUniform("px", scale)
         composite.setFloatUniform("corner", glassCornerDp)
-        composite.setFloatUniform("loose", loose)
+        composite.setFloatUniform("loose", f.loose)
+        composite.setFloatUniform("down", f.downX, f.downY)
+        composite.setFloatUniform("shimmer", f.shimmer)
         setColor(composite, "acc", accent); setColor(composite, "deep", deep); setColor(composite, "cream", cream)
         node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(composite, "field"))
     }
@@ -465,19 +468,20 @@ class JuiceLiquidView internal constructor(
     /** Stamps the juice above [below] (dp from the card's top) and every drop of spray into the field's batch. */
     private fun stampParticles(f: LiquidFrame, below: Float) {
         stampBatch.clear()
-        val kernelDp = KERNEL_DP * f.h / LAB_H
         for (i in 0 until f.count) {
             if (f.y[i] > below) continue
             val foam = f.foam[i]; val juice = 1f - foam
-            val rad = kernelDp * (1f + 0.35f * foam)
-            val r = (0.3f * juice * 255f).roundToInt()
-            val g = (min(f.speed[i], 5f) * 0.05f * juice * 255f).roundToInt()
-            val b = (0.5f * foam * 255f).roundToInt()
-            stampBatch.add(f.x[i], f.y[i], rad, Color.rgb(r, g, b))
+            // Juice packed together stamps wide and faint, so its surface is smooth; a lone drop small and strong, so it stays a drop.
+            val packed = smooth(0f, 1f, f.packed[i])
+            val rad = f.h * (LONE_STAMP + (PACKED_STAMP - LONE_STAMP) * packed)
+            val weight = LONE_WEIGHT + (PACKED_WEIGHT - LONE_WEIGHT) * packed
+            val r = (weight * juice * 255f).roundToInt()
+            val b = (weight * FOAM_WEIGHT * foam * 255f).roundToInt()
+            stampBatch.add(f.x[i], f.y[i], rad, Color.rgb(r, 0, b))
         }
         for (i in 0 until f.drops) {
             val foam = f.dropFoam[i]; val juice = 1f - foam
-            val color = Color.rgb((0.45f * juice * 255f).roundToInt(), (0.1f * juice * 255f).roundToInt(), (0.5f * foam * 255f).roundToInt())
+            val color = Color.rgb((DROP_WEIGHT * juice * 255f).roundToInt(), 0, (DROP_WEIGHT * FOAM_WEIGHT * foam * 255f).roundToInt())
             stampBatch.add(f.dropX[i], f.dropY[i], f.dropR[i] * DROP_KERNEL, color)
         }
     }
@@ -512,7 +516,7 @@ class JuiceLiquidView internal constructor(
         rc.translate(left / density, top / density)
         stampBatch.draw(rc, stamp)
         sprayFieldNode.endRecording()
-        shade(composite, sprayFieldNode, scale, f.loose)
+        shade(composite, sprayFieldNode, scale, f)
         val lc = sprayNode.beginRecording()
         lc.drawRenderNode(sprayFieldNode)
         sprayNode.endRecording()
@@ -643,15 +647,20 @@ class JuiceLiquidView internal constructor(
     private companion object {
         const val TAG = "JuiceLiquidView"
         const val BLEND_MS = 400L
-        /** Blob radius at the lab's interaction radius [LAB_H]; it scales with the sim's. */
-        const val KERNEL_DP = 15f
-        const val LAB_H = 26f
+        /** Stamp radius of a drop on its own and of juice packed together, as shares of the sim's interaction radius. */
+        const val LONE_STAMP = 0.36f
+        const val PACKED_STAMP = 0.88f
+        /** How strongly each stamps the field, and foam compared with juice. */
+        const val LONE_WEIGHT = 0.8f
+        const val PACKED_WEIGHT = 0.17f
+        const val FOAM_WEIGHT = 1.1f
+        const val DROP_WEIGHT = 0.675f
         const val KERNEL_PX = 64
         const val CELL_PX = 48
         /** Three foam cells for each particle in the card and each drop of spray. */
         const val CELLS = (LiquidSim.CAPACITY + Spray.CAPACITY) * 3
         /** The particle field's resolution, as a share of the shading's. */
-        const val FIELD_DETAIL = 0.5f
+        const val FIELD_DETAIL = 0.35f
         /** The spray covers the whole window, so it is shaded at a lower resolution than the card. */
         const val SPRAY_SCALE = 0.4f
         /** Juice this close to the rim (dp from the card's top) counts for the spray's field too. */
@@ -667,8 +676,8 @@ class JuiceLiquidView internal constructor(
         const val SPLASH_PER_PARTICLE = 0.04f
         /** dp per frame the geyser's burst throws the juice up. */
         const val ERUPT_STRENGTH = 7f
-        const val WATER_XSPH = 0.05f
-        const val WATER_DAMP = 0.006f
+        const val WATER_XSPH = 0.02f
+        const val WATER_DAMP = 0.003f
         const val HONEY_XSPH = 0.22f
         const val HONEY_DAMP = 0.012f
     }

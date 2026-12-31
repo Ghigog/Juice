@@ -14,6 +14,15 @@ class LiquidFrame {
     var froth = true; private set
     val x = FloatArray(LiquidSim.CAPACITY); val y = FloatArray(LiquidSim.CAPACITY)
     val speed = FloatArray(LiquidSim.CAPACITY); val foam = FloatArray(LiquidSim.CAPACITY)
+    /** How tightly each particle is packed among others, 0 for a lone drop to 1 inside the juice. */
+    val packed = FloatArray(LiquidSim.CAPACITY)
+
+    /** Gravity's direction on the screen, a unit vector; straight down when the phone lies flat. */
+    var downX = 0f; private set
+    var downY = 1f; private set
+
+    /** See [LiquidEngine.shimmer]. */
+    var shimmer = 0f; private set
 
     var bubbles = 0; private set
     val bubbleX = FloatArray(MAX_BUBBLES); val bubbleY = FloatArray(MAX_BUBBLES); val bubbleR = FloatArray(MAX_BUBBLES)
@@ -34,11 +43,17 @@ class LiquidFrame {
 
     fun copyFrom(e: LiquidEngine) {
         val sim = e.sim
-        loose = e.loose
+        loose = e.loose; shimmer = e.shimmer
+        val (nx, ny) = e.down()
+        downX = nx; downY = ny
         count = sim.count; h = sim.p.h; froth = e.frothEnabled
         System.arraycopy(sim.x, 0, x, 0, count); System.arraycopy(sim.y, 0, y, 0, count)
         System.arraycopy(sim.foam, 0, foam, 0, count)
-        for (i in 0 until count) speed[i] = hypot(sim.vx[i], sim.vy[i])
+        for (i in 0 until count) {
+            speed[i] = hypot(sim.vx[i], sim.vy[i])
+            // foam rests at a lower density than juice, so it counts as packed sooner
+            packed[i] = ((sim.rho[i] * (1 + foam[i]) / sim.p.rho0 - LONE) / (TOGETHER - LONE)).coerceIn(0f, 1f)
+        }
         val fr = e.froth
         bubbles = min(fr.bubbles.size, MAX_BUBBLES)
         for (k in 0 until bubbles) {
@@ -61,6 +76,9 @@ class LiquidFrame {
     companion object {
         const val MAX_BUBBLES = 200
         const val MAX_POPS = 400
+        /** Shares of the rest density at which a particle is a drop of its own, and part of the juice. */
+        const val LONE = 0.2f
+        const val TOGETHER = 0.48f
     }
 }
 

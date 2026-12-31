@@ -59,9 +59,36 @@ class LiquidEngineTest {
         assertTrue(top < 440f * 0.08f, "surface at $top")
     }
 
+    @Test fun juiceRestsAtTheLevelOfItsMeter() {
+        for (quality in LiquidQuality.entries) for (fill in listOf(0.2f, 0.5f, 0.8f, 1f)) {
+            val e = LiquidEngine(262f, 564f, Random(2)).apply { sim.setRadius(quality.h); fill(fill) }
+            // Awake throughout, so this is where the juice settles and not where it was poured.
+            repeat(300) { e.wake(); e.tick() }
+            val surface = (0 until e.sim.count).map { e.sim.y[it] }.sorted()[e.sim.count / 25]
+            assertEquals(fill, 1f - surface / 564f, 0.06f, "$quality at $fill")
+            val speed = (0 until e.sim.count).map { kotlin.math.hypot(e.sim.vx[it], e.sim.vy[it]) }.average()
+            assertTrue(speed < 1.0, "$quality at $fill boils at $speed")
+        }
+    }
+
+    @Test fun sloshingJuiceKeepsItsVolume() {
+        val e = LiquidEngine(262f, 564f, Random(3)).apply { sim.setRadius(34f); fill(0.55f) }
+        // The room the juice takes up: 8 dp squares with a particle close by.
+        fun room() = (0 until 70).sumOf { row -> (0 until 33).count { col ->
+            (0 until e.sim.count).any { kotlin.math.abs(e.sim.x[it] - col * 8f - 4f) < 11f && kotlin.math.abs(e.sim.y[it] - row * 8f - 4f) < 11f }
+        } }
+        e.run(60)
+        val still = room()
+        repeat(240) {
+            val tilt = 0.9f * kotlin.math.sin(it / 25f)
+            e.setGravity(tilt, kotlin.math.sqrt(1f - tilt * tilt), 0f); e.tick()
+            if (it % 10 == 0) assertEquals(1f, room() / still.toFloat(), 0.15f, "frame $it")
+        }
+    }
+
     @Test fun deepJuiceHoldsStillOnceNothingMovesIt() {
         // Juice, then Golden Honey's thicker tuning.
-        for ((xsph, damp) in listOf(0.05f to 0.006f, 0.22f to 0.012f)) {
+        for ((xsph, damp) in listOf(0.02f to 0.003f, 0.22f to 0.012f)) {
             val e = LiquidEngine(340f, 440f, Random(2))
             e.sim.p.xsph = xsph; e.sim.p.damp = damp
             e.fill(0.8f)

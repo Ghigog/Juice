@@ -8,8 +8,9 @@ import kotlin.random.Random
 /**
  * Juice liquid simulation.
  *
- * Clavet-style particle fluid ("Particle-based viscoelastic fluid simulation", 2005):
- * position based, one step per 60 Hz frame, so velocities are in units per frame.
+ * A position based fluid ("Position Based Fluids", Macklin and Müller, 2013), one step per 60 Hz frame, so
+ * velocities are in units per frame. Particles are moved apart until none is packed tighter than the rest
+ * density, a few passes a step: that keeps the juice's volume steady, where a springy fluid wobbles like jelly.
  *
  * All positions are in dp, not pixels. The tuning below was done on a ~360 dp wide card,
  * so keep the sim in dp and scale to pixels only when drawing.
@@ -23,16 +24,17 @@ class LiquidSim(width: Float, height: Float, private val random: Random = Random
         var inset = 6f          // gap between glass and liquid
         var corner = 24f        // inner corner radius of the glass
         var h = 30f             // interaction radius (the lab's 26, a little bigger so a full card stays affordable)
-        var rho0 = 4.2f         // rest density
-        var k = 0.35f           // pressure stiffness
-        var kNear = 0.9f        // near-pressure stiffness (stops clumping)
-        var xsph = 0.05f        // velocity smoothing (viscosity); higher feels thicker
-        var damp = 0.006f       // global drag
-        var negP = 0.8f         // cohesion limit; lower gives more splash and droplets
+        var rho0 = 3.5f         // rest density
+        var relax = 0.3f        // share of each correction applied a pass; too much makes the juice boil
+        var soft = 3f           // steadies the corrections of particles with few neighbours
+        var cohesion = 0.05f    // how hard thin juice pulls together; lower gives more splash and droplets
+        var spread = 0.02f      // a push between close particles, so they do not clump
+        var xsph = 0.02f        // velocity smoothing (viscosity); higher feels thicker
+        var damp = 0.003f       // global drag
         var restV = 0.5f        // below this speed, extra damping kills shimmer
         var restDamp = 0.3f
         var floorDrag = 0.04f   // friction against the glass when the phone lies flat
-        var gScale = 0.3f       // 1 g in dp per frame squared
+        var gScale = 0.9f       // 1 g in dp per frame squared
         var foamRho = 0.5f      // foam rest density as a fraction of juice
         var foamMass = 0.18f
         var foamDrag = 0.05f
@@ -56,8 +58,14 @@ class LiquidSim(width: Float, height: Float, private val random: Random = Random
     private val nvx = FloatArray(CAPACITY); private val nvy = FloatArray(CAPACITY)
     private val mass = FloatArray(CAPACITY)
     private val sorted = IntArray(CAPACITY); private val cellOf = IntArray(CAPACITY)
-    // The neighbours of the particle being relaxed: which they are, how close (1 touching, 0 at the edge), how far.
-    private val nearJ = IntArray(CAPACITY); private val nearQ = FloatArray(CAPACITY); private val nearR = FloatArray(CAPACITY)
+    // Every two particles within reach of each other, found once a step: which they are, and how close (1 touching, 0 at the edge).
+    private var pairs = 0
+    private var pairI = IntArray(PAIRS); private var pairJ = IntArray(PAIRS); private var pairQ = FloatArray(PAIRS)
+    // How the pair's packing falls off along each axis as they part, in units of the interaction radius.
+    private var slopeX = FloatArray(PAIRS); private var slopeY = FloatArray(PAIRS)
+    // Sums over a particle's neighbours, and the move they add up to.
+    private val sumX = FloatArray(CAPACITY); private val sumY = FloatArray(CAPACITY); private val sum2 = FloatArray(CAPACITY)
+    private val push = FloatArray(CAPACITY); private val moveX = FloatArray(CAPACITY); private val moveY = FloatArray(CAPACITY)
     private var cols = 0; private var rows = 0
     private var cellCount = IntArray(0); private var cellStart = IntArray(0); private var fillPos = IntArray(0)
     private var wnx = 0f; private var wny = 0f
@@ -85,7 +93,7 @@ class LiquidSim(width: Float, height: Float, private val random: Random = Random
     /** Pours [n] particles in, as a slab at the bottom or a disc in the centre. */
     fun fill(n: Int, centre: Boolean) {
         count = min(n, CAPACITY)
-        val sp = p.h * 0.42f
+        val sp = p.h * REST_SPACING
         var i = 0
         if (centre) {
             val cx = width / 2; val cy = height / 2
@@ -107,11 +115,20 @@ class LiquidSim(width: Float, height: Float, private val random: Random = Random
             while (i < count) {
                 val row = i / perRow
                 x[i] = p.inset + 2 + (i % perRow + 0.5f * (row % 2)) * sp
-                y[i] = bottom - row * sp
+                y[i] = bottom - row * sp * ROW_HEIGHT
                 i++
             }
         }
         for (j in 0 until count) { foam[j] = 0f; rho[j] = 0f; px[j] = x[j]; py[j] = y[j]; vx[j] = 0f; vy[j] = 0f; bounds(j) }
+    }
+
+    /**
+     * Density passes a step. Each one carries the weight of the juice about [LAYERS_PER_PASS] particles further down,
+     * so deep juice needs more of them: with too few, the bottom is crushed and boils.
+     */
+    internal val passes: Int get() {
+        val layers = count * p.h * REST_SPACING / width
+        return kotlin.math.ceil(layers / LAYERS_PER_PASS).toInt().coerceIn(3, 7)
     }
 
     private fun buildGrid() {
@@ -136,6 +153,12 @@ class LiquidSim(width: Float, height: Float, private val random: Random = Random
         if (d > 1e-6f) { wnx = dx / d; wny = dy / d } else { wnx = 0f; wny = 0f }
         if (d > cr) { x[i] = cx + dx / d * cr; y[i] = cy + dy / d * cr; return 0f }
         return cr - d
+    }
+
+    /** [bounds] for every particle near enough to the glass to have crossed it. */
+    private fun confine() {
+        val edge = p.inset + p.corner; val right = width - edge; val bottom = height - edge
+        for (i in 0 until count) if (x[i] < edge || x[i] > right || y[i] < edge || y[i] > bottom) bounds(i)
     }
 
     /**
@@ -171,7 +194,12 @@ class LiquidSim(width: Float, height: Float, private val random: Random = Random
         }
         buildGrid()
 
-        relax()
+        findPairs()
+        val passes = passes
+        repeat(passes) { pass ->
+            relax()
+            if (pass < passes - 1) confine()
+        }
 
         // glass, foam cling, and velocity from movement
         for (i in 0 until count) {
@@ -195,72 +223,102 @@ class LiquidSim(width: Float, height: Float, private val random: Random = Random
         }
     }
 
-    /**
-     * Double density relaxation: pushes each particle and its neighbours apart, or together, towards rest density.
-     * The neighbours are searched for once, to measure the density, and remembered for the push.
-     */
+    /** Lists every pair of particles within reach, once each: a cell against itself, the next one and the three below. */
+    private fun findPairs() {
+        val x = x; val y = y; val sorted = sorted; val cellStart = cellStart; val cols = cols
+        // A little further than the reach, for particles the passes move closer.
+        val reach = p.h * PAIR_MARGIN; val reach2 = reach * reach
+        pairs = 0
+        for (row in 0 until rows) for (col in 0 until cols) {
+            val cell = row * cols + col
+            val right = min(col + 1, cols - 1)
+            // Cells next to each other in a row are next to each other in [sorted], so each row's are one run.
+            val rowEnd = cellStart[row * cols + right + 1]
+            val belowStart = if (row + 1 < rows) cellStart[(row + 1) * cols + max(col - 1, 0)] else 0
+            val belowEnd = if (row + 1 < rows) cellStart[(row + 1) * cols + right + 1] else 0
+            for (s in cellStart[cell] until cellStart[cell + 1]) {
+                val i = sorted[s]; val xi = x[i]; val yi = y[i]
+                val room = pairs + (rowEnd - s) + (belowEnd - belowStart)
+                if (room > pairI.size) growPairs(room)
+                val pairI = pairI; val pairJ = pairJ
+                var n = pairs
+                for (t in s + 1 until rowEnd) {
+                    val j = sorted[t]; val dx = x[j] - xi; val dy = y[j] - yi
+                    if (dx * dx + dy * dy < reach2) { pairI[n] = i; pairJ[n] = j; n++ }
+                }
+                for (t in belowStart until belowEnd) {
+                    val j = sorted[t]; val dx = x[j] - xi; val dy = y[j] - yi
+                    if (dx * dx + dy * dy < reach2) { pairI[n] = i; pairJ[n] = j; n++ }
+                }
+                pairs = n
+            }
+        }
+    }
+
+    private fun growPairs(room: Int) {
+        val size = max(room, pairI.size * 2)
+        pairI = pairI.copyOf(size); pairJ = pairJ.copyOf(size); pairQ = pairQ.copyOf(size)
+        slopeX = slopeX.copyOf(size); slopeY = slopeY.copyOf(size)
+    }
+
+    /** One density pass: measures how tightly every particle is packed, then moves each pair apart, or gently together, towards rest density. */
     private fun relax() {
         // Locals, because this is the app's hottest loop.
-        val x = x; val y = y; val foam = foam; val mass = mass
-        val sorted = sorted; val cellStart = cellStart; val cols = cols; val rows = rows
-        val nearJ = nearJ; val nearQ = nearQ; val nearR = nearR
-        val h = p.h; val h2 = h * h
-        for (i in 0 until count) {
-            val gcx = cellOf[i] % cols; val gcy = cellOf[i] / cols
-            val left = max(gcx - 1, 0); val right = min(gcx + 1, cols - 1)
-            val xi = x[i]; val yi = y[i]
-            var rh = 0f; var rhN = 0f; var n = 0
-            for (row in max(gcy - 1, 0)..min(gcy + 1, rows - 1)) {
-                // Cells next to each other in a row are next to each other in [sorted], so three are one run.
-                for (s in cellStart[row * cols + left] until cellStart[row * cols + right + 1]) {
-                    val j = sorted[s]
-                    val dx = x[j] - xi; val dy = y[j] - yi; val r2 = dx * dx + dy * dy
-                    if (r2 < h2 && j != i) {
-                        val r = sqrt(r2); val q = 1 - r / h
-                        rh += q * q; rhN += q * q * q
-                        nearJ[n] = j; nearQ[n] = q; nearR[n] = r; n++
-                    }
-                }
-            }
-            rho[i] = rh
-            val r0 = p.rho0 * (1 - (1 - p.foamRho) * foam[i])
-            val pr = max(p.k * (rh - r0), -p.k * (p.negP + 2 * foam[i]))
-            val prN = p.kNear * rhN
-            val mi = mass[i]
-            var ax = 0f; var ay = 0f
-            for (k in 0 until n) {
-                val r = nearR[k]
-                if (r <= 1e-4f) continue // on top of each other: no direction to push in
-                val j = nearJ[k]; val q = nearQ[k]
-                val d = pr * q + prN * q * q
-                val inv = 1 / (mi + mass[j])
-                val ux = (x[j] - xi) / r * d; val uy = (y[j] - yi) / r * d
-                val wj = mi * inv; val wi = mass[j] * inv
-                x[j] += ux * wj; y[j] += uy * wj; ax -= ux * wi; ay -= uy * wi
-            }
-            x[i] += ax; y[i] += ay
+        val x = x; val y = y; val rho = rho; val mass = mass; val foam = foam
+        val pairs = pairs; val pairI = pairI; val pairJ = pairJ; val pairQ = pairQ; val slopeX = slopeX; val slopeY = slopeY
+        val sumX = sumX; val sumY = sumY; val sum2 = sum2; val push = push; val moveX = moveX; val moveY = moveY
+        val h = p.h; val inv = 1 / h
+        rho.fill(0f, 0, count); sumX.fill(0f, 0, count); sumY.fill(0f, 0, count); sum2.fill(0f, 0, count)
+        moveX.fill(0f, 0, count); moveY.fill(0f, 0, count)
+        for (n in 0 until pairs) {
+            val i = pairI[n]; val j = pairJ[n]
+            val dx = x[j] - x[i]; val dy = y[j] - y[i]; val r = sqrt(dx * dx + dy * dy); val q = 1 - r * inv
+            if (q <= 0f) { pairQ[n] = 0f; continue }
+            pairQ[n] = q
+            val q2 = q * q
+            rho[i] += q2; rho[j] += q2
+            val slope = 2 * q / max(r, TOUCHING); val sx = dx * slope; val sy = dy * slope
+            slopeX[n] = sx; slopeY[n] = sy
+            sumX[i] += sx; sumY[i] += sy; sumX[j] -= sx; sumY[j] -= sy
+            sum2[i] += 4 * q2; sum2[j] += 4 * q2
         }
+        for (i in 0 until count) {
+            val rest = p.rho0 * (1 - (1 - p.foamRho) * foam[i])
+            val over = max(rho[i] - rest, -p.cohesion * (1 + 2 * foam[i]) * rest)
+            push[i] = p.relax * over / (sumX[i] * sumX[i] + sumY[i] * sumY[i] + sum2[i] + p.soft)
+        }
+        val spread = p.spread
+        for (n in 0 until pairs) {
+            val q = pairQ[n]
+            if (q <= 0f) continue
+            val i = pairI[n]; val j = pairJ[n]; val q2 = q * q
+            val d = (push[i] + push[j] + spread * q2 * q2) * h
+            val ux = slopeX[n] * d; val uy = slopeY[n] * d
+            val mi = mass[i]; val mj = mass[j]
+            if (mi == mj) { moveX[i] -= ux; moveY[i] -= uy; moveX[j] += ux; moveY[j] += uy; continue }
+            // the lighter of the two moves further
+            val share = 2 / (mi + mj); val wi = mj * share; val wj = mi * share
+            moveX[i] -= ux * wi; moveY[i] -= uy * wi; moveX[j] += ux * wj; moveY[j] += uy * wj
+        }
+        for (i in 0 until count) { x[i] += moveX[i]; y[i] += moveY[i] }
     }
 
     /** XSPH smoothing (cheap viscosity), stronger for foam: each particle takes on some of its neighbours' velocity. */
     private fun smooth() {
-        val x = x; val y = y; val vx = vx; val vy = vy
-        val sorted = sorted; val cellStart = cellStart; val cols = cols; val rows = rows
-        val h = p.h; val h2 = h * h
+        val vx = vx; val vy = vy; val pairI = pairI; val pairJ = pairJ; val pairQ = pairQ
+        val sumX = sumX; val sumY = sumY; val sum2 = sum2
+        sumX.fill(0f, 0, count); sumY.fill(0f, 0, count); sum2.fill(0f, 0, count)
+        for (n in 0 until pairs) {
+            val q = pairQ[n]
+            if (q <= 0f) continue
+            val i = pairI[n]; val j = pairJ[n]
+            val dx = (vx[j] - vx[i]) * q; val dy = (vy[j] - vy[i]) * q
+            sumX[i] += dx; sumY[i] += dy; sumX[j] -= dx; sumY[j] -= dy
+            sum2[i] += q; sum2[j] += q
+        }
         for (i in 0 until count) {
-            val gcx = cellOf[i] % cols; val gcy = cellOf[i] / cols
-            val left = max(gcx - 1, 0); val right = min(gcx + 1, cols - 1)
-            val xi = x[i]; val yi = y[i]; val vxi = vx[i]; val vyi = vy[i]
-            var sx = 0f; var sy = 0f; var sw = 0f
-            for (row in max(gcy - 1, 0)..min(gcy + 1, rows - 1)) {
-                for (s in cellStart[row * cols + left] until cellStart[row * cols + right + 1]) {
-                    val j = sorted[s]
-                    val dx = x[j] - xi; val dy = y[j] - yi; val r2 = dx * dx + dy * dy
-                    if (r2 < h2 && j != i) { val q = 1 - sqrt(r2) / h; sx += (vx[j] - vxi) * q; sy += (vy[j] - vyi) * q; sw += q }
-                }
-            }
-            val c2 = p.xsph + p.foamXsph * foam[i]
-            nvx[i] = vxi + c2 * sx / max(1f, sw); nvy[i] = vyi + c2 * sy / max(1f, sw)
+            val c = (p.xsph + p.foamXsph * foam[i]) / max(1f, sum2[i])
+            nvx[i] = vx[i] + sumX[i] * c; nvy[i] = vy[i] + sumY[i] * c
         }
     }
 
@@ -312,5 +370,16 @@ class LiquidSim(width: Float, height: Float, private val random: Random = Random
         return n
     }
 
-    companion object { const val CAPACITY = 2600 }
+    companion object {
+        const val CAPACITY = 2600
+        /** How far apart resting particles sit, as a share of the interaction radius, in rows [ROW_HEIGHT] of that apart. */
+        const val REST_SPACING = 0.335f
+        const val ROW_HEIGHT = 0.866f
+        private const val LAYERS_PER_PASS = 9f
+        /** Room for this many pairs to begin with; it grows when the juice is packed tighter. */
+        private const val PAIRS = CAPACITY * 12
+        private const val PAIR_MARGIN = 1.04f
+        /** Particles closer than this (dp) count as this far apart, so there is always a distance to divide by. */
+        private const val TOUCHING = 0.01f
+    }
 }

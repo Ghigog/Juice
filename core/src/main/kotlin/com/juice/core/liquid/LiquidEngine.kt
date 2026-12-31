@@ -15,8 +15,8 @@ import kotlin.random.Random
  * The Thirst Meter sets how much juice there is through [fill] and [fillTo]; a full meter fills the glass.
  * New particles stream in from the side opposite gravity, a few a frame; drained ones leave from the surface.
  *
- * Shallow juice comes to rest and sleeps on its own, only once it is level. Deep juice keeps churning slowly inside (one density
- * pass a frame cannot hold up a tall column), so after [IDLE_FRAMES] with no tilt, touch, kick or pour the
+ * Shallow juice comes to rest and sleeps on its own, only once it is level. Deep juice can keep stirring faintly inside,
+ * so after [IDLE_FRAMES] with no tilt, touch, kick or pour the
  * engine sleeps anyway and the juice holds still until something moves it.
  */
 class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random = Random.Default) {
@@ -65,6 +65,9 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
 
     /** How far an eruption has let the juice loose, 0 to 1: rises over its first moments, back to 0 once it is over. */
     val loose: Float get() = if (erupting) min(1f, (VENT_FRAMES - ventFrames) / LOOSEN_FRAMES) else 0f
+
+    /** Where the light playing in the juice has got to: it moves on with the juice, so it comes to rest with it. */
+    var shimmer = 0f; private set
 
     fun setGravity(x: Float, y: Float, z: Float) { rawGx = x; rawGy = y; rawGz = z; applyGravity() }
 
@@ -188,9 +191,10 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
     private fun vent() {
         spray.step()
         if (ventFrames == 0) return
-        var i = 0
+        var i = 0; var left = 0
         while (i < sim.count) {
-            if (sim.y[i] < MOUTH && sim.count > ventTo) {
+            if (sim.y[i] < MOUTH && sim.count > ventTo && left < VENT_PER_FRAME) {
+                left++
                 spray.launch(sim.x[i], sim.y[i], sim.vx[i], min(sim.vy[i], -1f), sim.foam[i])
                 sim.remove(i)
             } else i++
@@ -220,13 +224,16 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
             if (frothEnabled) froth.fingerSpeed(hypot(fdx, fdy))
             fx = ftx; fy = fty
         }
-        sim.step(gx, gy, gz, fx, fy, fdx, fdy, fr, if (frothEnabled) froth.jitter else 0f)
+        // The juice blowing out falls as slowly as the spray it turns into.
+        val pull = if (ventFrames > 0) Spray.GRAVITY / sim.p.gScale else 1f
+        sim.step(gx * pull, gy * pull, gz, fx, fy, fdx, fdy, fr, if (frothEnabled) froth.jitter else 0f)
         vent()
         if (frothEnabled) froth.afterStep(gx, gy)
 
         var sum = 0f
         for (i in 0 until sim.count) sum += abs(sim.vx[i]) + abs(sim.vy[i])
         val mean = if (sim.count > 0) sum / sim.count else 0f
+        shimmer += min(SHIMMER_MAX, mean * SHIMMER_RATE)
         val frothing = frothEnabled && froth.busy
         if (mean < 0.12f && !fingerDown && !frothing && pending == 0 && !erupting) calmFrames++ else calmFrames = 0
         // Shallow juice must level out before it sleeps, or a tilt leaves a wedge frozen mid-flow; a long backstop still sleeps it.
@@ -254,7 +261,7 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
     }
 
     /** Unit vector along gravity; straight down when the phone lies flat. */
-    private fun down(): Pair<Float, Float> {
+    internal fun down(): Pair<Float, Float> {
         val m = hypot(gx, gy)
         return if (m < 0.12f) 0f to 1f else gx / m to gy / m
     }
@@ -265,7 +272,7 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
 
     companion object {
         /** Particles that fill a 340 x 440 dp card at [REFERENCE_H]; scale by area, and by size for other radii. */
-        const val FULL_PARTICLES = 1800
+        const val FULL_PARTICLES = 1620
         const val REFERENCE_H = 30f
         /** Three seconds with nothing moving the juice, then it holds still even if it has not settled. */
         const val IDLE_FRAMES = 180
@@ -293,6 +300,8 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
         const val GUSH_RATE = 0.3f
         /** Juice above this has left the glass; a little below the rim, so the spray overlaps the column it comes from. */
         const val MOUTH = 14f
+        /** A full glass has a whole layer of juice at the rim; this lets it go over a few frames, not all at once. */
+        const val VENT_PER_FRAME = 45
         const val CATCH_UP = 4f
         /** Frames an eruption may run over to let the last of the juice out. */
         const val MAX_OVERTIME = 90
@@ -300,6 +309,8 @@ class LiquidEngine(widthDp: Float, heightDp: Float, private val random: Random =
         const val VENT_FROTH = 0.1f
         const val KICK_SCALE = 0.5f
         const val KICK_FROTH = 0.04f
+        const val SHIMMER_RATE = 0.017f
+        const val SHIMMER_MAX = 0.1f
 
         /** How many particles of interaction radius [radius] hold [fill] (0 to 1) of a [widthDp] x [heightDp] glass. */
         fun particlesFor(fill: Float, widthDp: Float, heightDp: Float, radius: Float = REFERENCE_H): Int {
