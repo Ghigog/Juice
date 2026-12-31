@@ -413,6 +413,20 @@ class CharacterRepositoryTest {
         val hidden = ItemRepository(db.itemDao(), hiddenCharacterIds = { setOf("jim") }) { met.plusSeconds(60) }
         characters.createTasks("jim", listOf(CoachTask.Add("Run", daily)), today) { "r1" }
         hidden.skipMissedRoutines(today.plusDays(3), ZoneOffset.UTC)
-        assertEquals(emptyList(), hidden.coachLog("jim", met))
+        assertEquals(emptyList(), hidden.history())
+    }
+
+    @Test
+    fun aFinishedOneOffCountsOnceAndDeletingTheCoachKeepsTheHistory() = runBlocking {
+        characters.meet(jim)
+        characters.recordConversation("jim", met)
+        characters.createTasks("jim", listOf(CoachTask.Once("Buy shoes")), today) { "o1" }
+        items.complete("o1")
+        items.complete("chat-jim")
+        val progress = characters.progress("jim")
+        assertEquals(0, progress.done)
+        assertEquals(listOf("Buy shoes"), progress.finishedOnce)
+        characters.deleteCharacter("jim")
+        assertEquals(listOf("Buy shoes"), items.history().map { it.title })
     }
 }

@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 12,
-    "identityHash": "992141af4094076950b40d1d8f64c8fa",
+    "identityHash": "32c6ef76dc621e657de86d2dd28e0267",
     "entities": [
       {
         "tableName": "items",
@@ -150,9 +150,15 @@
         }
       },
       {
-        "tableName": "coach_log",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`itemId` TEXT NOT NULL, `day` INTEGER NOT NULL, `characterId` TEXT NOT NULL, `done` INTEGER NOT NULL, `atMillis` INTEGER NOT NULL, PRIMARY KEY(`itemId`, `day`))",
+        "tableName": "task_history",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `itemId` TEXT NOT NULL, `occurrenceDay` INTEGER, `title` TEXT NOT NULL, `type` TEXT NOT NULL, `categoryId` TEXT NOT NULL, `categoryName` TEXT NOT NULL, `characterId` TEXT, `createdAtMillis` INTEGER, `deadlineMillis` INTEGER, `status` TEXT NOT NULL, `finishedAtMillis` INTEGER, `loggedAtMillis` INTEGER NOT NULL)",
         "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
           {
             "fieldPath": "itemId",
             "columnName": "itemId",
@@ -160,42 +166,90 @@
             "notNull": true
           },
           {
-            "fieldPath": "day",
-            "columnName": "day",
-            "affinity": "INTEGER",
+            "fieldPath": "occurrenceDay",
+            "columnName": "occurrenceDay",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "type",
+            "columnName": "type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "categoryId",
+            "columnName": "categoryId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "categoryName",
+            "columnName": "categoryName",
+            "affinity": "TEXT",
             "notNull": true
           },
           {
             "fieldPath": "characterId",
             "columnName": "characterId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "createdAtMillis",
+            "columnName": "createdAtMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "deadlineMillis",
+            "columnName": "deadlineMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
             "affinity": "TEXT",
             "notNull": true
           },
           {
-            "fieldPath": "done",
-            "columnName": "done",
-            "affinity": "INTEGER",
-            "notNull": true
+            "fieldPath": "finishedAtMillis",
+            "columnName": "finishedAtMillis",
+            "affinity": "INTEGER"
           },
           {
-            "fieldPath": "atMillis",
-            "columnName": "atMillis",
+            "fieldPath": "loggedAtMillis",
+            "columnName": "loggedAtMillis",
             "affinity": "INTEGER",
             "notNull": true
           }
         ],
         "primaryKey": {
-          "autoGenerate": false,
+          "autoGenerate": true,
           "columnNames": [
-            "itemId",
-            "day"
+            "id"
           ]
-        }
+        },
+        "indices": [
+          {
+            "name": "index_task_history_itemId_occurrenceDay",
+            "unique": true,
+            "columnNames": [
+              "itemId",
+              "occurrenceDay"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_task_history_itemId_occurrenceDay` ON `${TABLE_NAME}` (`itemId`, `occurrenceDay`)"
+          }
+        ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '992141af4094076950b40d1d8f64c8fa')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '32c6ef76dc621e657de86d2dd28e0267')"
     ]
   }
 }

@@ -653,4 +653,47 @@ class ItemRepositoryTest {
         assertNull(repository.get("a")?.notifyAt)
         assertNull(repository.get("a")?.notifyText)
     }
+
+    private suspend fun historyLines() = repository.history().map { Triple(it.title, it.status, it.finishedAtMillis) }
+
+    @Test
+    fun tickingOrCrossingAOneOffIsLoggedAndAnUndoForgetsIt() = runBlocking {
+        db.categoryDao().upsert(CategoryEntity("g", "Games", 1))
+        val item = Item("a", ItemType.Task, "Chess", categoryId = "g")
+        repository.save(item)
+        now = Instant.ofEpochMilli(5_000)
+        repository.complete("a")
+        val line = repository.history().single()
+        assertEquals(listOf("a", "Chess", "Task", "Games", "Ticked"), listOf(line.itemId, line.title, line.type, line.categoryName, line.status))
+        assertEquals(listOf<Long?>(1_000, 5_000, null), listOf(line.createdAtMillis, line.finishedAtMillis, line.occurrenceDay))
+        repository.saveUndone(item, LocalDate.of(2026, 1, 5))
+        assertEquals(emptyList(), repository.history())
+        repository.archive("a")
+        repository.delete("a")
+        assertEquals(listOf(Triple("Chess", "Crossed", 5_000L)), historyLines())
+    }
+
+    @Test
+    fun everyOccurrenceOfARoutineIsLoggedAsTickedCrossedOrMissed() = runBlocking {
+        val day = LocalDate.of(2026, 1, 5)
+        val routine = Item("r", ItemType.Routine, "Stretch").asRoutine(Cadence(DayOfWeek.entries.toSet()), day, ZoneOffset.UTC)
+        repository.save(routine)
+        repository.saveOccurrence(routine, routine.advance(day), done = true, day)
+        val second = repository.get("r")!!
+        repository.saveOccurrence(second, second.advance(day.plusDays(1)), done = false, day.plusDays(1))
+        repository.skipMissedRoutines(day.plusDays(3), ZoneOffset.UTC)
+        assertEquals(listOf(Triple("Stretch", "Ticked", 1_000L), Triple("Stretch", "Crossed", 1_000L), Triple("Stretch", "Missed", null)), historyLines())
+        assertEquals((0L..2L).map { day.toEpochDay() + it }, repository.history().map { it.occurrenceDay })
+        // Undoing the crossing leaves the other days alone.
+        repository.saveUndone(second, day.plusDays(1))
+        assertEquals(listOf("Ticked", "Missed"), repository.history().map { it.status })
+    }
+
+    @Test
+    fun endingARoutineForGoodIsNotAnOccurrence() = runBlocking {
+        val day = LocalDate.of(2026, 1, 5)
+        repository.save(Item("r", ItemType.Routine, "Stretch").asRoutine(Cadence(DayOfWeek.entries.toSet()), day, ZoneOffset.UTC))
+        repository.archive("r")
+        assertEquals(emptyList(), repository.history())
+    }
 }

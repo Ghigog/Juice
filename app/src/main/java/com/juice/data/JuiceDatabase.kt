@@ -11,7 +11,7 @@ import com.juice.core.model.ItemStatus
 import com.juice.core.model.Step
 import java.time.Clock
 
-@Database(entities = [ItemEntity::class, CategoryEntity::class, CoachLogEntity::class], version = 12, exportSchema = true)
+@Database(entities = [ItemEntity::class, CategoryEntity::class, TaskHistoryEntity::class], version = 12, exportSchema = true)
 abstract class JuiceDatabase : RoomDatabase() {
     abstract fun itemDao(): ItemDao
     abstract fun categoryDao(): CategoryDao
@@ -84,12 +84,30 @@ abstract class JuiceDatabase : RoomDatabase() {
             }
         }
 
-        /** Every tick and miss of a coach's Routines from now on; earlier ones were never recorded. */
-        internal val addCoachLog = object : Migration(11, 12) {
+        /**
+         * The history of tasks. Finished one-offs already on the device go in; when one was crossed was never recorded, and
+         * neither were the past ticks of a Routine. [clock] says when these lines were written.
+         */
+        internal fun addTaskHistory(clock: Clock) = object : Migration(11, 12) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS coach_log (itemId TEXT NOT NULL, day INTEGER NOT NULL, characterId TEXT NOT NULL, " +
-                        "done INTEGER NOT NULL, atMillis INTEGER NOT NULL, PRIMARY KEY(itemId, day))",
+                    "CREATE TABLE IF NOT EXISTS task_history (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, itemId TEXT NOT NULL, " +
+                        "occurrenceDay INTEGER, title TEXT NOT NULL, type TEXT NOT NULL, categoryId TEXT NOT NULL, categoryName TEXT NOT NULL, " +
+                        "characterId TEXT, createdAtMillis INTEGER, deadlineMillis INTEGER, status TEXT NOT NULL, finishedAtMillis INTEGER, " +
+                        "loggedAtMillis INTEGER NOT NULL)",
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_task_history_itemId_occurrenceDay ON task_history (itemId, occurrenceDay)")
+                // The cards Juice makes itself (see isAppCard) are not tasks.
+                db.execSQL(
+                    "INSERT INTO task_history (itemId, title, type, categoryId, categoryName, characterId, createdAtMillis, deadlineMillis, " +
+                        "status, finishedAtMillis, loggedAtMillis) " +
+                        "SELECT i.id, i.title, i.type, i.categoryId, COALESCE(c.name, ?), i.characterId, i.createdAtMillis, i.deadlineMillis, " +
+                        "CASE i.status WHEN 'Completed' THEN 'Ticked' ELSE 'Crossed' END, i.completedAtMillis, ? " +
+                        "FROM items i LEFT JOIN categories c ON c.id = i.categoryId " +
+                        "WHERE i.status IN ('Completed', 'Archived') AND i.cadence IS NULL AND i.id != ? " +
+                        "AND (i.characterId IS NULL OR i.id NOT IN ('meet-' || i.characterId, 'checkin-' || i.characterId, 'chat-' || i.characterId)) " +
+                        "ORDER BY i.completedAtMillis, i.rowid",
+                    arrayOf<Any>(Category.MAIN_NAME, clock.millis(), CREATOR_CARD_ID),
                 )
             }
         }
@@ -139,7 +157,7 @@ abstract class JuiceDatabase : RoomDatabase() {
         /** Every registered migration, in version order; [clock] stamps the rows the 6→7 step has no time for. */
         internal fun migrations(clock: Clock): Array<Migration> = arrayOf(
             addEditedFields, addCompletionCondition, stepsInsideProjects, addPosition, addCadence,
-            addTimesAndCharacterId(clock), addStarredAt, addNotification, addCategories, addCategoryColour, addCoachLog,
+            addTimesAndCharacterId(clock), addStarredAt, addNotification, addCategories, addCategoryColour, addTaskHistory(clock),
         )
 
         /** A database file called [name] with every registered migration; never falls back to wiping data. */

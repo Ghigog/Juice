@@ -111,10 +111,27 @@ class JuiceDatabaseMigrationTest {
     }
 
     @Test
-    fun addCoachLogStartsEmptyAndKeepsTheCards() {
-        val db = database(base, task)
-        JuiceDatabase.addCoachLog.migrate(db)
-        assertEquals(emptyList(), db.column("SELECT itemId FROM coach_log"))
-        assertEquals(listOf<String?>("a"), db.column("SELECT id FROM items"))
+    fun addTaskHistoryTakesInFinishedOneOffsOnly() {
+        val db = database(
+            "$base, cadence TEXT, createdAtMillis INTEGER, completedAtMillis INTEGER, characterId TEXT",
+            task, listOf("t", "Task", "Bank", "Completed"), listOf("x", "Task", "Gym", "Archived"),
+            listOf("r", "Routine", "Run", "Completed"), listOf("meet-jim", "Task", "Meet Jim", "Completed"),
+            listOf("own", "Task", "Buy shoes", "Completed"), listOf("creator", "Task", "Summon", "Archived"),
+        )
+        JuiceDatabase.addCategories.migrate(db)
+        db.execSQL("INSERT INTO categories (id, name, position) VALUES ('g', 'Games', 1)")
+        db.execSQL("UPDATE items SET completedAtMillis = 20, createdAtMillis = 10, categoryId = 'g' WHERE id = 't'")
+        db.execSQL("UPDATE items SET completedAtMillis = 30 WHERE id = 'own'")
+        db.execSQL("UPDATE items SET cadence = 'MON' WHERE id = 'r'")
+        db.execSQL("UPDATE items SET characterId = 'jim' WHERE id IN ('meet-jim', 'own')")
+        JuiceDatabase.addTaskHistory(clock).migrate(db)
+        assertEquals(
+            listOf<String?>("x Gym Main Crossed - -", "t Bank Games Ticked 10 20", "own Buy shoes Main Ticked - 30"),
+            db.column(
+                "SELECT itemId || ' ' || title || ' ' || categoryName || ' ' || status || ' ' || COALESCE(createdAtMillis, '-') || ' ' || " +
+                    "COALESCE(finishedAtMillis, '-') FROM task_history ORDER BY id",
+            ),
+        )
+        assertEquals(7, db.column("SELECT id FROM items").size)
     }
 }

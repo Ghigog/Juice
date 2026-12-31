@@ -24,6 +24,10 @@ enum class CoachCardKind { Meet, CheckIn, Chat }
 
 private const val CHAT_CARD_PREFIX = "chat-"
 
+/** True for the cards Juice makes itself, to meet, chat or check in with a coach or to create one; they are not tasks. */
+val Item.isAppCard: Boolean
+    get() = id == CREATOR_CARD_ID || characterId != null && (id == "meet-$characterId" || id == "checkin-$characterId" || isChatCard)
+
 /** True for the card that always waits in a coach's category to start a chat; it is not something to do. */
 val Item.isChatCard: Boolean get() = characterId != null && id == CHAT_CARD_PREFIX + characterId
 
@@ -252,15 +256,15 @@ class CharacterRepository(
     /** What the player did with the tasks of [characterId] since their last conversation; nothing before the first one. */
     suspend fun progress(characterId: String): CoachProgress {
         val since = state(characterId).lastConversationAt ?: return CoachProgress()
-        val log = items.coachLog(characterId, since)
+        val log = items.routineHistory(characterId, since)
         val byItem = log.groupBy { it.itemId }
         val own = items.byCharacter(characterId).filter { cardKind(it) == null }
         return CoachProgress(
-            done = log.count { it.done },
-            missed = log.count { !it.done },
+            done = log.count { it.ticked },
+            missed = log.count { !it.ticked },
             tasks = own.filter { it.type == ItemType.Routine && it.status == ItemStatus.Active }.map { item ->
                 val entries = byItem[item.id].orEmpty()
-                TaskProgress(item.title, item.cadence?.label(), entries.count { it.done }, entries.count { !it.done })
+                TaskProgress(item.title, item.cadence?.label(), entries.count { it.ticked }, entries.count { !it.ticked })
             },
             finishedOnce = own.filter { it.type != ItemType.Routine && it.status == ItemStatus.Completed && it.completedAt?.isBefore(since) == false }.map { it.title },
             openOnce = own.filter { it.type != ItemType.Routine && it.status == ItemStatus.Active }.map { it.title },
