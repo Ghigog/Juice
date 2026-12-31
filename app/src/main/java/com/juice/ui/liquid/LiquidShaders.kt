@@ -4,8 +4,9 @@ package com.juice.ui.liquid
  * AGSL shader that turns the particle field into liquid.
  *
  * The field is drawn first: every particle stamps a soft blob into a RenderNode with additive
- * blending. Red = juice, green = speed (churn), blue = foam. This shader runs as a RenderEffect
- * on that node: it thresholds the field into a surface and shades it.
+ * blending. Red = juice, blue = foam. This shader runs as a RenderEffect on that node: it thresholds
+ * the field into a surface and shades it as fresh juice: an even body that deepens towards the bottom,
+ * a faint play of light inside, and a thin bright line where the surface catches the light.
  */
 internal object LiquidShaders {
     const val COMPOSITE = """
@@ -14,6 +15,8 @@ uniform float2 size;     // view size in px
 uniform float px;        // px per dp
 uniform float corner;    // glass corner radius in dp
 uniform float loose;     // 1 for juice in the air: no glass around it, and solid enough to read as drops; 0 in the glass
+uniform float2 down;     // the way gravity pulls, a unit vector (y is down)
+uniform float shimmer;   // where the light playing in the juice has got to
 uniform float3 acc;      // flavour accent
 uniform float3 deep;     // flavour deep tone
 uniform float3 cream;
@@ -23,42 +26,51 @@ float T(float2 p) { half4 q = field.eval(p); return float(q.r + q.b); }
 half4 main(float2 p) {
     half4 s = field.eval(p);
     float t = float(s.r + s.b);
-    const float th = 0.2;
-    float e = smoothstep(th - 0.03, th + 0.03, t);
+    const float th = 0.3;
+
+    // the field over its own slope is a distance, so the edge is equally crisp however tightly the juice is packed
+    float G = 2.5 * px;
+    float2 slope = float2(T(p + float2(G, 0.0)) - T(p - float2(G, 0.0)), T(p + float2(0.0, G)) - T(p - float2(0.0, G))) / 5.0;
+    float steep = length(slope);
+    float inside = (t - th) / max(steep, 0.012);   // dp from the surface
+    float e = smoothstep(-0.7, 0.7, inside);
     if (e < 0.003) { return half4(0.0); }
-    float ff = smoothstep(0.3, 0.65, float(s.b) / max(t, 0.001));
+    float ff = smoothstep(0.2, 0.5, float(s.b) / max(t, 0.001));
 
-    // softened field for shading, so single particles never show as dimples
-    float R = 4.0 * px;
-    float tb = (t * 4.0 + 3.0 * (T(p + float2(R, R)) + T(p + float2(-R, R)) + T(p + float2(R, -R)) + T(p + float2(-R, -R)))) / 16.0;
-
-    // distance to the glass, in dp
+    // where the juice meets the glass there is no surface to light
     float cr = corner * px;
     float2 q = abs(p - size * 0.5) - (size * 0.5 - cr);
     float wd = -(length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - cr) / px;
-    float wallFade = max(smoothstep(4.0, 20.0, wd), loose);
-    tb += (1.0 - wallFade) * 0.15 * step(th, t);
+    float open = max(smoothstep(7.0, 16.0, wd), loose);
+    float edge = smoothstep(0.012, 0.03, steep) * open;
 
-    float G = 8.0 * px;
-    float gx = T(p + float2(G, 0.0)) - T(p - float2(G, 0.0));
-    float gy = T(p + float2(0.0, G)) - T(p - float2(0.0, G));
-    float bump = 0.9 * wallFade * mix(1.0, 0.2, smoothstep(th + 0.08, th + 0.35, tb));
-    float3 n = normalize(float3(-gx * bump, -gy * bump, 1.0));
-    float3 L = normalize(float3(-0.45, -0.6, 0.75));   // light from the top left (y is down)
-    float diff = dot(n, L);
-    float rl = max(dot(reflect(-L, n), float3(0.0, 0.0, 1.0)), 0.0001);
-    float spec = pow(rl, 70.0) * 1.4 + pow(rl, 8.0) * 0.12;
+    // light the moving surface bends into the juice
+    float2 u = p / px * 0.032;
+    u += 0.55 * float2(sin(u.y * 1.7 + shimmer * 1.1), sin(u.x * 1.9 - shimmer * 0.9));
+    u += 0.35 * float2(sin(u.y * 3.1 - shimmer * 1.6), cos(u.x * 2.7 + shimmer * 1.3));
+    float c1 = 1.0 - abs(sin(u.x * 1.3 + u.y * 0.6));
+    float c2 = 1.0 - abs(sin(u.y * 1.5 - u.x * 0.5 + shimmer * 0.4));
+    float glow = 0.7 * (c1 * c1 * c1 * (0.3 + c2) + c2 * c2 * c2 * (0.3 + c1)) * (1.0 - loose);
 
-    float depth = smoothstep(th, th + 0.4, tb);
-    float3 body = mix(acc, deep, depth * 0.55);
-    float rim = (1.0 - smoothstep(th, th + 0.07, tb)) * wallFade;
-    float churn = smoothstep(0.04, 0.3, float(s.g));
-    float light = rim * 0.4 + churn * 0.18;
-    // Added light turns thin juice yellow, and green over a dark screen, so in the air it is mixed in instead.
-    float3 liquid = mix(body * (0.78 + 0.3 * diff) + cream * light, mix(body * (0.84 + 0.22 * diff), cream, light * 0.7), loose) + float3(spec * 0.6);
-    float3 froth = mix(cream, acc, 0.22) * (0.86 + 0.18 * diff) + float3(spec * 0.15);
-    float3 col = min(mix(liquid, froth, ff), float3(1.0));
-    float a = e * mix(mix(mix(0.7, 0.96, loose), mix(0.94, 0.96, loose), depth), 0.97, ff);
+    // -1 at the top of the glass, 1 at the bottom; juice in the air has the colour of the top
+    float along = mix(dot(p - size * 0.5, down) / (size.y * 0.5), -1.0, loose);
+    float lit = 1.0 - smoothstep(-0.6, 0.75, along);
+    float shallow = (1.0 - smoothstep(0.0, 26.0, inside)) * edge;
+    float3 body = mix(acc, deep, 0.12 + 0.5 * smoothstep(-0.7, 1.0, along));
+    body = mix(body, mix(acc, cream, 0.18), shallow * 0.45);
+    body = mix(body, mix(acc, cream, 0.45), min(1.0, glow * 0.1 * (0.35 + 0.65 * lit)));
+
+    // the surface: a thin bright line, brightest facing the light, and a soft dark one just under it
+    float face = 0.5 + 0.5 * dot(-slope / max(steep, 0.0001), float2(-0.507, -0.862));
+    float line = (1.0 - smoothstep(0.8, 2.4, inside)) * edge;
+    float under = smoothstep(1.5, 3.5, inside) * (1.0 - smoothstep(4.0, 11.0, inside)) * edge;
+    body = mix(body, deep, under * 0.3 * (1.0 - 0.6 * face));
+    body = mix(body, float3(1.0, 0.98, 0.93), line * (0.25 + 0.7 * face * face));
+
+    float3 froth = mix(cream, acc, 0.2) * (0.9 + 0.12 * face * edge);
+    float3 col = min(mix(body, froth, ff), float3(1.0));
+    float solid = max(clamp(1.0 - shallow * 0.6 - 0.4 * lit + line, 0.0, 1.0), loose);
+    float a = e * mix(mix(0.86, 0.95, solid), 0.97, ff);
     return half4(half3(col * a), half(a));
 }
 """
