@@ -464,12 +464,12 @@ fun OverlayShell(
                 CoachChat(
                     chat, hud,
                     animate = !settings.reduceMotion,
+                    contentPadding = content,
                     modifier = Modifier
                         .fillMaxSize()
                         .then(cardPops.element(1))
                         .background(overlayTint(blurred))
-                        .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }
-                        .padding(content),
+                        .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } },
                 )
             }
             state.creator?.let { creator ->

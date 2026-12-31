@@ -49,7 +49,55 @@ class ItemRepository(
      * stamped here: createdAt on first save, completedAt on completing (cleared by an undo; a Routine
      * keeps the one it carries), doneAt on a step newly ticked.
      */
-    suspend fun save(item: Item) = writes.withLock {
+    suspend fun save(item: Item) = writes.withLock { write(item) }
+
+    /** Saves [advanced], the Routine [occurrence] moved on to its next due day, and logs whether it was [done] or crossed. */
+    suspend fun saveOccurrence(occurrence: Item, advanced: Item, done: Boolean, today: LocalDate) = writes.withLock {
+        write(advanced)
+        if (occurrence.isAppCard) return@withLock
+        val outcome = if (done) TaskOutcome.Ticked else TaskOutcome.Crossed
+        dao.log(entry(occurrence, occurrence.nextDueOn ?: today, outcome))
+    }
+
+    /** Saves [item] as it was before it was finished, and forgets what was logged for that. */
+    suspend fun saveUndone(item: Item, today: LocalDate) = writes.withLock {
+        write(item)
+        if (item.cadence != null) dao.unlog(item.id, (item.nextDueOn ?: today).toEpochDay())
+    }
+
+    /** What was logged for the Routines of [characterId] since [since]. */
+    suspend fun routineHistory(characterId: String, since: Instant): List<TaskHistoryEntity> = dao.routineHistory(characterId, since.toEpochMilli())
+
+    /** Every task ticked, crossed or missed, oldest first. */
+    suspend fun history(): List<TaskHistoryEntity> = dao.history()
+
+    /** The history line for [item], a Routine's occurrence of [day] or a one-off with none. */
+    private suspend fun entry(item: Item, day: LocalDate?, outcome: TaskOutcome): TaskHistoryEntity {
+        val now = clock().toEpochMilli()
+        val deadline = if (day != null) item.cadence?.deadlineOn(day, ZoneId.systemDefault()) else item.deadline
+        return TaskHistoryEntity(
+            itemId = item.id, occurrenceDay = day?.toEpochDay(), title = item.title, type = item.type.name,
+            categoryId = item.categoryId, categoryName = dao.categoryName(item.categoryId) ?: Category.MAIN_NAME,
+            characterId = item.characterId, createdAtMillis = item.createdAt?.toEpochMilli(), deadlineMillis = deadline?.toEpochMilli(),
+            status = outcome.name, finishedAtMillis = now.takeIf { outcome != TaskOutcome.Missed }, loggedAtMillis = now,
+        )
+    }
+
+    /**
+     * Logs a one-off being ticked or crossed, and forgets it when it is open again. A Routine ended for good is not an
+     * occurrence: its ticks are logged by [saveOccurrence].
+     */
+    private suspend fun logStatusChange(before: Item?, saved: Item) {
+        if (before == null || before.status == saved.status || saved.cadence != null || saved.isAppCard) return
+        dao.unlog(saved.id, null)
+        when (saved.status) {
+            ItemStatus.Completed -> dao.log(entry(saved, null, TaskOutcome.Ticked))
+            ItemStatus.Archived -> dao.log(entry(saved, null, TaskOutcome.Crossed))
+            ItemStatus.Active -> Unit
+        }
+    }
+
+    private suspend fun write(item: Item) {
         val stored = dao.get(item.id)
         val now = clock()
         val before = stored?.toItem()
@@ -66,6 +114,7 @@ class ItemRepository(
         val createdAt = before?.createdAt ?: item.createdAt ?: now.takeIf { stored == null }
         val saved = item.copy(steps = steps, createdAt = createdAt, completedAt = completedAt, starredAt = before?.starredAt ?: item.starredAt)
         dao.upsert(saved.toEntity(position))
+        logStatusChange(before, saved)
         reminders.sync(saved)
     }
 
@@ -130,13 +179,13 @@ class ItemRepository(
 
     /** Items for a Recap: not archived, and either still active or completed at or after [since]. */
     suspend fun recapItems(since: Instant): List<Item> =
-        dao.recapItems(since.toEpochMilli()).map { it.toItem() }.visible()
+        dao.recapItems(since.toEpochMilli()).map { it.toItem() }.visible().filterNot { it.isChatCard }
 
     /** Every Active Routine, whatever its next due day, re-emitted whenever they change. */
     fun observeRoutines(): Flow<List<Item>> = dao.observeRoutines().visible()
 
     fun observeRecapItems(since: Instant): Flow<List<Item>> =
-        dao.observeRecapItems(since.toEpochMilli()).visible()
+        dao.observeRecapItems(since.toEpochMilli()).visible().map { list -> list.filterNot { it.isChatCard } }
 
     private fun List<Item>.visible(): List<Item> = hiddenCharacterIds().let { hidden -> filter { it.characterId !in hidden } }
 
@@ -187,7 +236,7 @@ class ItemRepository(
 
     /**
      * A Routine whose due day passed without a tick or a dismiss is let go for that day: it moves to its first due day on
-     * or after [today], earning and costing nothing, so the next occurrence comes in instead of the missed one staying.
+     * or after [today], earning and costing nothing (it is logged as missed), so the next occurrence comes in instead of the missed one staying.
      */
     suspend fun skipMissedRoutines(today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()) {
         dao.routines().map { it.toItem() }.forEach { item ->
@@ -195,7 +244,14 @@ class ItemRepository(
             val due = item.nextDueOn ?: return@forEach
             if (!due.isBefore(today)) return@forEach
             val next = cadence.catchUp(due, today)
-            save(item.copy(nextDueOn = next, deadline = cadence.deadlineOn(next, zone)))
+            writes.withLock {
+                write(item.copy(nextDueOn = next, deadline = cadence.deadlineOn(next, zone)))
+                // A coach the person switched off is not keeping count.
+                if (item.characterId !in hiddenCharacterIds()) {
+                    generateSequence(due) { cadence.nextDueAfter(it) }.takeWhile { it.isBefore(today) }
+                        .forEach { day -> dao.logIfAbsent(entry(item, day, TaskOutcome.Missed)) }
+                }
+            }
         }
     }
 

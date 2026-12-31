@@ -11,6 +11,7 @@ import com.juice.core.character.Expression
 import com.juice.core.character.CoachTask
 import com.juice.core.model.Item
 import com.juice.data.CharacterRepository
+import com.juice.data.ChatMessage
 import com.juice.feedback.Feedback
 import com.juice.feedback.FeedbackEvent
 import kotlinx.coroutines.CoroutineDispatcher
@@ -46,7 +47,11 @@ class CoachChatState(
     val feedback: Feedback = SilentFeedback,
     private val clock: Clock = Clock.systemDefaultZone(),
 ) {
-    var messages by mutableStateOf(emptyList<CoachChatLine>())
+    /** The lines of the finished conversations before this one, for the history. */
+    val earlier: List<CoachChatLine> = conversation.earlier.map(::line)
+
+    /** The lines of this conversation; one left unfinished starts with what was said. */
+    var messages by mutableStateOf(conversation.current.map(::line))
         private set
 
     /** The coach's expression: the saved conversation's last one at first, then each reply's; it stays put across proposals and errors. */
@@ -59,6 +64,10 @@ class CoachChatState(
     var proposal by mutableStateOf<List<CoachTask>?>(null)
         private set
     var busy by mutableStateOf(false)
+        private set
+
+    /** True while the coach is finding its first words for a check-in. */
+    var greeting by mutableStateOf(conversation.coachOpens)
         private set
     var open by mutableStateOf(true)
         private set
@@ -77,11 +86,38 @@ class CoachChatState(
     var proposalRejected by mutableStateOf(false)
         private set
 
-    /** Closes the chat at once, without sending anything, if the coach cannot be reached from this device. */
+    /**
+     * Closes the chat at once, without sending anything, if the coach cannot be reached from this device; in a new
+     * check-in the coach then says its opening message.
+     */
     fun start() {
+        val opens = greeting
+        if (opens) busy = true
         scope.launch {
-            if (withContext(io) { conversation.cloudRequired() }) fail(CoachNotice.CloudRequired)
+            if (withContext(io) { conversation.cloudRequired() }) {
+                fail(CoachNotice.CloudRequired)
+            } else if (opens) {
+                when (val reply = withContext(io) { conversation.open() }) {
+                    is CoachReply.Reply -> {
+                        expression = reply.expression
+                        messages = messages + CoachChatLine(true, reply.text, reply.expression)
+                        typingIndex = messages.lastIndex
+                    }
+                    is CoachReply.Error -> unreachable(reply)
+                    else -> fail(CoachNotice.CloudRequired)
+                }
+            }
+            if (opens) {
+                greeting = false
+                busy = false
+            }
         }
+    }
+
+    private fun unreachable(error: CoachReply.Error) {
+        Log.w("CoachChat", "Coach unreachable: ${error.message}")
+        reason = error.message
+        fail(CoachNotice.Unreachable)
     }
 
     fun send(text: String) {
@@ -111,11 +147,7 @@ class CoachChatState(
                     proposalRejected = true
                 }
                 CoachReply.CloudRequired -> fail(CoachNotice.CloudRequired)
-                is CoachReply.Error -> {
-                    Log.w("CoachChat", "Coach unreachable: ${reply.message}")
-                    reason = reply.message
-                    fail(CoachNotice.Unreachable)
-                }
+                is CoachReply.Error -> unreachable(reply)
             }
             busy = false
         }
@@ -126,6 +158,7 @@ class CoachChatState(
         val tasks = proposal ?: return
         open = false
         scope.launch {
+            withContext(io) { conversation.end() }
             characters.createTasks(character.id, tasks)
             characters.recordConversation(character.id, clock.instant())
             onConfirmed()
@@ -147,6 +180,8 @@ class CoachChatState(
         onFailed()
     }
 }
+
+private fun line(message: ChatMessage) = CoachChatLine(message.role == "assistant", message.content, message.expression)
 
 private object SilentFeedback : Feedback {
     override fun play(event: FeedbackEvent, boosted: Boolean) {}

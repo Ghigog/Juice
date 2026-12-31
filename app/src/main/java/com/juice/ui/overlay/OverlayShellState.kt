@@ -701,10 +701,14 @@ class OverlayShellState(
         return characters?.cardKind(item)?.let { id to it }
     }
 
-    /** A dismissed Routine skips this occurrence, a coach meet card dismisses its character; any other item is archived. */
+    /** A dismissed Routine skips this occurrence, a check-in card waits for its next turn, a coach meet card dismisses its character; any other item is archived. */
     fun dismiss(item: Item) {
         val coach = coachCard(item)
-        if (coach?.second != CoachCardKind.Meet) return finish(item, ItemStatus.Archived, dismissed = true)
+        if (coach?.second != CoachCardKind.Meet) {
+            finish(item, ItemStatus.Archived, dismissed = true)
+            if (coach?.second == CoachCardKind.CheckIn) scope.launch { characters?.dismissCheckIn(coach.first, clock.instant()) }
+            return
+        }
         val character = registry.byId(coach.first)
         if (character == null) return finish(item, ItemStatus.Archived, dismissed = true)
         items = items.filterNot { it.id == item.id }
@@ -735,7 +739,7 @@ class OverlayShellState(
         if (completed) onCompletionUndone()
         items = (items.filterNot { it.id == item.id } + item).sortedBy { order[it.id] ?: Int.MAX_VALUE }
         // Undispatched, so it queues for the write lock right after the save it undoes.
-        scope.launch(start = CoroutineStart.UNDISPATCHED) { repository.save(item) }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { repository.saveUndone(item, today) }
     }
 
     fun expireUndo(expired: Undo) {
@@ -749,8 +753,10 @@ class OverlayShellState(
         items = items.filterNot { it.id == item.id }
         undo = Undo(restore, dismissed)
         // A Routine moves on to its next due day and stays Active instead of finishing, except in the Routines view.
-        val saved = if (!listsRoutines && item.type == ItemType.Routine && item.cadence != null) item.advance(today) else item.copy(status = status)
-        scope.launch(start = CoroutineStart.UNDISPATCHED) { repository.save(saved) }
+        val recurs = !listsRoutines && item.type == ItemType.Routine && item.cadence != null
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            if (recurs) repository.saveOccurrence(item, item.advance(today), done = !dismissed, today) else repository.save(item.copy(status = status))
+        }
     }
 
     companion object {

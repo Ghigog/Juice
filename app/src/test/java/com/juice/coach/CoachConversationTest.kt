@@ -1,7 +1,9 @@
 package com.juice.coach
 
 import com.juice.core.character.Characters
+import com.juice.core.character.CoachProgress
 import com.juice.core.character.CoachTask
+import com.juice.core.character.TaskProgress
 import com.juice.core.character.CoachVoice
 import com.juice.core.character.Expression
 import com.juice.core.intake.ItemType
@@ -12,6 +14,9 @@ import com.juice.data.ChatMessage
 import com.juice.data.ConversationStore
 import com.juice.data.MemoryStore
 import java.io.File
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.time.DayOfWeek
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -43,7 +48,12 @@ class CoachConversationTest {
         onDeviceOnly: Boolean = false,
         client: CoachClient? = CoachClient("key-1", server.url("/").toString().trimEnd('/')),
         tasks: List<Item> = emptyList(),
-    ) = CoachConversation(Characters.Jim, client, store, memoryStore, { onDeviceOnly }, { tasks })
+        lastConversationAt: Instant? = null,
+        progress: CoachProgress = CoachProgress(),
+    ) = CoachConversation(Characters.Jim, client, store, memoryStore, { onDeviceOnly }, { tasks }, lastConversationAt, { progress }, clock)
+
+    private val clock = Clock.fixed(Instant.parse("2026-01-08T00:00:00Z"), ZoneOffset.UTC)
+    private val met = Instant.parse("2026-01-01T00:00:00Z")
 
     @Test fun sendPostsPersonaAndMessagesWithoutJsonMode() = runTest {
         reply("Hi, what do you do now?")
@@ -130,7 +140,7 @@ class CoachConversationTest {
     @Test fun checkInPromptIncludesCurrentCoachTasksButNotTheRawTranscript() = runTest {
         store.save("jim", listOf(ChatMessage("user", "I will walk on Mondays")))
         reply("Welcome back")
-        conversation(tasks = listOf(walk)).send("how am I doing")
+        conversation(tasks = listOf(walk), lastConversationAt = met).send("how am I doing")
         val body = server.takeRequest().body.readUtf8()
         assertTrue("I will walk on Mondays" !in body)
         assertTrue("Walk 20 minutes" in body && "t1" in body)
@@ -286,5 +296,65 @@ class CoachConversationTest {
         assertEquals("Ready", result.text)
         reply("Go on")
         assertEquals(CoachReply.Reply("Go on"), chat.send("more"))
+    }
+
+    @Test fun aCheckInOpensWithTheCoachReactingToTheRecord() = runTest {
+        val chat = conversation(lastConversationAt = met, progress = CoachProgress(5, 1, listOf(TaskProgress("Walk", "Every day", 5, 1))))
+        assertTrue(chat.coachOpens)
+        reply("[happy] Five walks! How did they feel?")
+        assertEquals(CoachReply.Reply("Five walks! How did they feel?", Expression.HAPPY), chat.open())
+        val system = systemPromptOf(server.takeRequest().body.readUtf8())
+        assertTrue("This chat is a check-in" in system && "7 days ago" in system && "Walk (Every day): done 5, missed 1" in system)
+        assertEquals(listOf("Five walks! How did they feel?"), store.load("jim").map { it.content })
+        assertTrue(!chat.coachOpens)
+    }
+
+    @Test fun aFirstMeetingIsNotACheckIn() = runTest {
+        reply("Hi")
+        val chat = conversation()
+        assertTrue(!chat.coachOpens)
+        chat.send("hey")
+        assertTrue("This chat is a check-in" !in server.takeRequest().body.readUtf8())
+    }
+
+    @Test fun aFinishedConversationStaysInTheHistoryAfterANewOne() = runTest {
+        reply("[happy] Let's go [ready]")
+        reply(validProposal)
+        reply("""{"shared":[],"characters":{}}""")
+        conversation().run { send("I walk"); end() }
+        repeat(3) { server.takeRequest() }
+        val next = conversation(lastConversationAt = met)
+        assertEquals(listOf("I walk", "Let's go"), next.earlier.map { it.content })
+        reply("Back again?")
+        next.open()
+        assertTrue("I walk" !in server.takeRequest().body.readUtf8())
+        val reopened = conversation(lastConversationAt = met)
+        assertEquals(listOf("I walk", "Let's go"), reopened.earlier.map { it.content })
+        assertEquals(listOf("Back again?"), reopened.current.map { it.content })
+    }
+
+    @Test fun anUnfinishedConversationIsPickedUpWhereItStopped() = runTest {
+        reply("How often?")
+        conversation().send("I walk")
+        server.takeRequest()
+        val again = conversation()
+        assertEquals(listOf("I walk", "How often?"), again.current.map { it.content })
+        reply("Good")
+        again.send("Daily")
+        assertTrue("How often?" in server.takeRequest().body.readUtf8())
+    }
+
+    @Test fun aFinishedChatSavedBeforeEndsWereMarkedIsHistoryInACheckIn() {
+        store.save("jim", listOf(ChatMessage("user", "old"), ChatMessage("assistant", "chat")))
+        val chat = conversation(lastConversationAt = met)
+        assertEquals(listOf("old", "chat"), chat.earlier.map { it.content })
+        assertTrue(chat.coachOpens)
+    }
+
+    @Test fun openingWithoutTheCloudOrWithAFailureSaysSo() = runTest {
+        assertEquals(CoachReply.CloudRequired, conversation(onDeviceOnly = true, lastConversationAt = met).open())
+        reply("", status = 401)
+        assertTrue(conversation(lastConversationAt = met).open() is CoachReply.Error)
+        assertEquals(emptyList(), store.load("jim"))
     }
 }
